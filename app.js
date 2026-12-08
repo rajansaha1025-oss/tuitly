@@ -161,7 +161,7 @@ if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
 
-let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0;
+let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', replyTarget = null, roomCacheMsgs = [];
 
 /* ---------- auth & roles ---------- */
 async function boot() {
@@ -177,28 +177,74 @@ async function boot() {
   try { mode = localStorage.mode; } catch (e) {}
   if ((mode === 'teacher' && !tp) || (mode === 'student' && !sp) || !mode) mode = tp ? 'teacher' : 'student';
   await refreshMeta();
+  startNotifStream();
   go('home');
 }
 
-function loginView(msg = '') {
-  $app.innerHTML = `<div class="login-wrap"><div class="login">
-    <img src="icon-192.png" width="84" height="84" alt="Tuitly" style="border-radius:18px;box-shadow:0 4px 12px rgba(27,67,50,.15)">
-    <h1>TUITLY</h1>
-    <p class="muted" style="margin-bottom:18px">Tuition schedule, 12-class cycle &amp; fee ledger</p>
-    <button class="btn gold full" id="g">Continue with Google</button>
-    <div class="or">or sign in with email</div>
-    <input id="em" type="email" placeholder="Email address" autocomplete="email">
-    <input id="pw" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password">
-    <div class="row"><button class="btn" id="si">Sign in</button><button class="btn ghost" id="su">Sign up</button></div>
-    <p class="err">${esc(msg)}</p>
+let authTab = 'signin';
+function loginView(msg = '', isOk = false) {
+  const isUp = authTab === 'signup';
+  const gIcon = `<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+  $app.innerHTML = `<div class="auth-shell"><div class="auth-card">
+    <div class="auth-hero">
+      <div class="auth-hero-brand"><img src="icon-192.png" alt="Tuitly"><div><b>TUITLY</b><span>Smart Tuition Platform · BD</span></div></div>
+      <div>
+        <h1>Manage Batches, Fees &amp; Students Effortlessly</h1>
+        <p>Built for private tutors, coaching batches, and students across Bangladesh (Class 6–10 &amp; HSC).</p>
+        <div class="auth-feats">
+          <div class="auth-feat">📅 <span>Routine, 12-Class Cycle &amp; Missed/Makeup Tracker</span></div>
+          <div class="auth-feat">💳 <span>Fee Ledger, Partial Payments &amp; WhatsApp Reminders</span></div>
+          <div class="auth-feat">🎙️ <span>Batch Chat with PDF, Word, Photo &amp; Voice Notes</span></div>
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:#A7F3D0">100% Free · Secure Private Storage · Web &amp; Android</div>
+    </div>
+    <div class="auth-form-col">
+      <div class="auth-tabs">
+        <button type="button" class="${!isUp ? 'on' : ''}" id="tabSi">Sign In</button>
+        <button type="button" class="${isUp ? 'on' : ''}" id="tabSu">Create Account</button>
+      </div>
+      <h2 style="font-size:20px;margin-bottom:4px">${isUp ? 'Create your Tuitly account' : 'Welcome back'}</h2>
+      <p class="muted" style="margin:0 0 16px">${isUp ? 'Join as a Teacher or Student in seconds.' : 'Sign in to access your batches, classes, and chat.'}</p>
+
+      <button type="button" class="btn-google" id="g">${gIcon}<span>Continue with Google</span></button>
+      <div class="or" style="text-align:center">or continue with email</div>
+
+      ${isUp ? `<label>Full Name</label><input id="fn" type="text" placeholder="e.g., Tanvir Ahmed" autocomplete="name">` : ''}
+      <label>Email Address</label>
+      <input id="em" type="email" placeholder="you@gmail.com" autocomplete="email">
+      <label>Password</label>
+      <div class="pw-wrap">
+        <input id="pw" type="password" placeholder="Min 6 characters" autocomplete="${isUp ? 'new-password' : 'current-password'}">
+        <button type="button" class="pw-eye" id="pwToggle">Show</button>
+      </div>
+      <button type="button" class="btn full" id="authSubmit" style="padding:12px;font-size:14.5px;margin-top:4px">${isUp ? 'Create Account' : 'Sign In'}</button>
+      <div class="auth-msg ${msg ? (isOk ? 'ok' : 'err') : ''}">${esc(msg)}</div>
+    </div>
   </div></div>`;
-  const creds = () => ({ email: val('em'), password: document.getElementById('pw').value });
+
+  $('#tabSi').onclick = () => { authTab = 'signin'; loginView(); };
+  $('#tabSu').onclick = () => { authTab = 'signup'; loginView(); };
+  $('#pwToggle').onclick = () => {
+    const el = $('#pw');
+    const show = el.type === 'password';
+    el.type = show ? 'text' : 'password';
+    $('#pwToggle').textContent = show ? 'Hide' : 'Show';
+  };
   $('#g').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
-  $('#si').onclick = async () => { const { error } = await sb.auth.signInWithPassword(creds()); if (error) loginView(error.message); };
-  $('#su').onclick = async () => {
-    const { data, error } = await sb.auth.signUp(creds());
-    if (error) loginView(error.message);
-    else if (!data.session) loginView('Check your email to confirm, then sign in.');
+  $('#authSubmit').onclick = async () => {
+    const email = val('em'), password = document.getElementById('pw').value;
+    if (!email || password.length < 6) return loginView('Enter a valid email and at least 6-character password.');
+    const btn = $('#authSubmit'); btn.disabled = true; btn.textContent = isUp ? 'Creating account...' : 'Signing in...';
+    if (isUp) {
+      const name = val('fn');
+      const { data, error } = await sb.auth.signUp({ email, password, options: name ? { data: { full_name: name } } : undefined });
+      if (error) loginView(error.message);
+      else if (!data.session) loginView('Account created! Check your email to confirm, then Sign In.', true);
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) loginView(error.message);
+    }
   };
 }
 
@@ -229,6 +275,87 @@ async function refreshMeta() {
   unreadCount = (ns || []).length;
 }
 const subName = id => (allSubs.find(s => s.id === id) || {}).name_en || '';
+
+/* ---------- Realtime Notifications + Sound + Mobile Lock-Screen Web Push ---------- */
+const VAPID_PUBLIC_KEY = 'BMXog-4shSGekXCEM0P787BeZtWxX9T_0xn7Co_gDfWr4e9U2SY-Jk4HBzfqLZuQ0Uoiskz1kIatnWQpBSoE1Z8';
+let notifCh = null;
+
+function urlB64ToUint8(b64) {
+  const pad = '='.repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+
+function playNotifChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(880, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(1174, ctx.currentTime + 0.12);
+    g.gain.setValueAtTime(0.08, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.26);
+  } catch (e) {}
+}
+
+function startNotifStream() {
+  if (!me) return;
+  if (notifCh) sb.removeChannel(notifCh);
+  notifCh = sb.channel('notif-' + me.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + me.id }, async payload => {
+      const n = payload.new;
+      unreadCount++;
+      playNotifChime();
+      toast('🔔 ' + (n.title || 'New update') + (n.body ? ': ' + n.body.slice(0, 60) : ''), 'ok');
+      document.querySelectorAll('.bell-btn').forEach(btn => {
+        let dot = btn.querySelector('.bell-dot');
+        if (!dot) { dot = document.createElement('span'); dot.className = 'bell-dot'; btn.appendChild(dot); }
+        dot.textContent = unreadCount;
+      });
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          const reg = await navigator.serviceWorker?.getRegistration();
+          if (reg) reg.showNotification(n.title || 'Tuitly', { body: n.body || '', icon: 'icon-192.png' });
+          else new Notification(n.title || 'Tuitly', { body: n.body || '', icon: 'icon-192.png' });
+        } catch (e) {}
+      }
+    })
+    .subscribe();
+}
+
+async function enableMobilePush() {
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+    return toast('Push notifications are not supported in this browser', 'bad');
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return toast('Notification permission denied', 'bad');
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg.pushManager) {
+      toast('Browser notifications enabled!', 'ok');
+      return;
+    }
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8(VAPID_PUBLIC_KEY)
+      });
+    }
+    const j = sub.toJSON();
+    await q(sb.from('push_subscriptions').upsert({
+      user_id: me.id,
+      endpoint: j.endpoint,
+      keys: j.keys
+    }, { onConflict: 'endpoint' }));
+    toast('🔔 Mobile Push Notifications Enabled!', 'ok');
+    draw();
+  } catch (err) {
+    toast('Push setup: ' + (err.message || 'Check HTTPS/PWA mode'), 'bad');
+  }
+}
+
 async function openNotifs() {
   const ns = await q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(20));
   const r = await ask('Notifications (' + ns.length + ')', ns.length
@@ -409,13 +536,57 @@ function newBatchView() {
       <div><label>Default Fee (৳)</label><input id="fe" type="number" inputmode="numeric" placeholder="2000"></div>
       <div><label>Visibility</label><select id="vi"><option value="private">Private</option><option value="public">Public (Open Enroll)</option></select></div>
     </div>
-    <label>Primary Subject (Bangladesh NCTB)</label>
-    <select id="sj"><option value="">Select Subject (optional)</option>${allSubs.filter(s => s.is_active).map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
+    <div class="sub-picker">
+      <div class="loc-head">
+        <label style="margin:0">Subjects (Select Multiple · Search English/Bangla)</label>
+        <span class="muted" id="nbSubCount">${nbSelectedSubs.length} selected</span>
+      </div>
+      <div id="nbSelChips" class="sub-sel-chips"></div>
+      <div class="row" style="margin-bottom:6px">
+        <input id="nbSubSearch" placeholder="Search Physics, Math, গণিত, ICT..." value="${esc(nbSubQ)}" oninput="filterNbSubs(this.value)" style="margin:0">
+        <select onchange="setNbSubLvl(this.value)" style="flex:0 0 105px;margin:0">
+          <option value="all" ${nbSubLvl === 'all' ? 'selected' : ''}>All</option>
+          <option value="6-8" ${nbSubLvl === '6-8' ? 'selected' : ''}>6–8</option>
+          <option value="9-10" ${nbSubLvl === '9-10' ? 'selected' : ''}>9–10</option>
+          <option value="hsc" ${nbSubLvl === 'hsc' ? 'selected' : ''}>HSC</option>
+        </select>
+      </div>
+      <div id="nbSubList" class="sub-list"></div>
+    </div>
     ${buildLocPicker('nb', prof?.area || '', 'Tuition Area (Division → District → Area)')}
     <label>Room / House / Online Link (Optional)</label><input id="lo" placeholder="e.g., Road 4, House 12 or Zoom">
     <button class="btn full" onclick="saveBatch()">Create Tuition / Batch</button>
   </div>`);
+  renderNbSubs();
 }
+function renderNbSubs() {
+  const chipsEl = document.getElementById('nbSelChips');
+  const listEl = document.getElementById('nbSubList');
+  const cntEl = document.getElementById('nbSubCount');
+  if (!chipsEl || !listEl) return;
+  if (cntEl) cntEl.textContent = nbSelectedSubs.length + ' selected';
+  chipsEl.innerHTML = nbSelectedSubs.map(id => {
+    const s = allSubs.find(x => x.id === id);
+    return s ? `<span class="sub-sel-chip">${esc(s.name_en)} <button type="button" onclick="toggleNbSub('${id}')">×</button></span>` : '';
+  }).join('') || '<span class="muted" style="font-size:12px">Tap subjects below to add multiple subjects.</span>';
+
+  const qStr = nbSubQ.toLowerCase();
+  const filtered = allSubs.filter(s => s.is_active
+    && (nbSubLvl === 'all' || s.level === nbSubLvl)
+    && (!qStr || s.name_en.toLowerCase().includes(qStr) || (s.name_bn || '').toLowerCase().includes(qStr) || s.group_name.toLowerCase().includes(qStr)));
+
+  listEl.innerHTML = filtered.slice(0, 45).map(s => {
+    const picked = nbSelectedSubs.includes(s.id);
+    return `<button type="button" class="sub-opt ${picked ? 'picked' : ''}" onclick="toggleNbSub('${s.id}')">${picked ? '✓ ' : '+ '}[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</button>`;
+  }).join('') || '<span class="muted">No matching subjects.</span>';
+}
+function toggleNbSub(id) {
+  const i = nbSelectedSubs.indexOf(id);
+  if (i >= 0) nbSelectedSubs.splice(i, 1); else nbSelectedSubs.push(id);
+  renderNbSubs();
+}
+function filterNbSubs(v) { nbSubQ = v; renderNbSubs(); }
+function setNbSubLvl(l) { nbSubLvl = l; renderNbSubs(); }
 
 async function saveBatch() {
   if (!val('nm')) return toast('Enter a batch or student name', 'bad');
@@ -423,9 +594,9 @@ async function saveBatch() {
   const b = await q(sb.from('batches').insert({
     teacher_id: me.id, name: val('nm'), type: val('ty'), level: val('lv'),
     member_mode: mm, member_count: mm === 'count_only' ? 1 : 0,
-    subject_ids: val('sj') ? [val('sj')] : [], default_fee: +val('fe') || 0, fee_type: val('ft'), visibility: val('vi'), location: [val('lo'), readLocPicker('nb')].filter(Boolean).join(' · ') || null
+    subject_ids: [...nbSelectedSubs], default_fee: +val('fe') || 0, fee_type: val('ft'), visibility: val('vi'), location: [val('lo'), readLocPicker('nb')].filter(Boolean).join(' · ') || null
   }).select().single());
-  toast('Created ' + b.name, 'ok');
+  nbSelectedSubs = []; nbSubQ = ''; toast('Created ' + b.name, 'ok');
   go('batch', { id: b.id });
 }
 
@@ -770,25 +941,51 @@ async function chatView() {
   const id = view.room;
   const rm = await q(sb.from('chat_rooms').select('*,batches(id,name,teacher_id,cr_user_id)').eq('id', id).single());
   const title = rm.type === 'batch' ? rm.batches?.name : (await q(sb.from('profiles').select('name').eq('id', rm.user_a === me.id ? rm.user_b : rm.user_a).single())).name;
-  const canPin = rm.type === 'batch' && (rm.batches?.teacher_id === me.id || rm.batches?.cr_user_id === me.id);
+  const isRoomAdmin = rm.type === 'batch' && (rm.batches?.teacher_id === me.id || rm.batches?.cr_user_id === me.id);
+  const isQuiet = !!rm.only_admins_can_send;
+  const canSend = !isQuiet || isRoomAdmin;
+  view.isRoomAdmin = isRoomAdmin;
   const anns = rm.batch_id ? await q(sb.from('announcements').select('*').eq('batch_id', rm.batch_id).order('created_at', { ascending: false }).limit(2)) : [];
 
-  shell(`<button class="back" onclick="go('chat')">← All Chats</button>
-    <div class="page-head" style="margin-bottom:10px">
-      <div><h2>${esc(title)}</h2><div class="page-sub">Private Supabase Storage (PDF / Image / Notes up to 20 MB)</div></div>
-      ${canPin ? `<button class="btn sm gold" onclick="postAnnouncement('${rm.batch_id}','${rm.batches.teacher_id}')">+ Pin Notice</button>` : ''}
+  shell(`<button class="back" onclick="replyTarget=null;chatTab='all';chatQ='';go('chat')">← All Chats</button>
+    <div class="page-head" style="margin-bottom:8px">
+      <div><h2>${esc(title)}</h2><div class="page-sub">Private Storage · Text, Voice, Photo, PDF, Word &amp; Notes</div></div>
+      <div class="badges">
+        ${isRoomAdmin ? `<button class="btn sm ${isQuiet ? 'danger' : 'ghost'}" onclick="toggleQuiet('${id}',${!isQuiet})">${isQuiet ? '🔇 Quiet ON' : '🔊 All Chat'}</button>` : ''}
+        ${isRoomAdmin ? `<button class="btn sm gold" onclick="postAnnouncement('${rm.batch_id}','${rm.batches.teacher_id}')">+ Pin Notice</button>` : ''}
+      </div>
     </div>
     ${anns.length ? `<div class="banner-pin">${anns.map(a => `<div><b>[${esc(a.type.replace('_', ' ').toUpperCase())}] ${esc(a.title)}:</b> ${esc(a.body || '')}</div>`).join('')}</div>` : ''}
+    <div class="chat-tools">
+      <div class="chat-tabs">
+        ${[['all', 'All'], ['notes', 'Notes/PDF'], ['photos', 'Photos'], ['voice', 'Voice']].map(([k, l]) => `<button type="button" class="${chatTab === k ? 'on' : ''}" onclick="setChatTab('${k}','${id}')">${l}</button>`).join('')}
+      </div>
+      <input id="chatSearch" value="${esc(chatQ)}" placeholder="Search messages or notes..." oninput="setChatQ(this.value,'${id}')" style="margin:0;max-width:220px;padding:6px 10px;font-size:12.5px">
+    </div>
     <div id="msgs" class="msgs"></div>
-    <div class="composer">
-      <input type="file" id="cf" hidden onchange="pickFile('${id}')">
-      <button class="plus" onclick="document.getElementById('cf').click()" title="Attach PDF/Image">+</button>
-      <input id="mt" placeholder="Write message or note..." style="margin:0" onkeydown="if(event.key==='Enter')sendMsg('${id}')">
-      <button class="btn" onclick="sendMsg('${id}')">Send</button>
-    </div>`);
+    <div id="replyBar" class="reply-bar" style="display:none">
+      <div style="min-width:0;flex:1"><b id="replyWho"></b>: <span id="replyPrev" class="muted"></span></div>
+      <button type="button" class="link" style="padding:0" onclick="clearReply()">✕</button>
+    </div>
+    <div id="recBar" class="rec-bar" style="display:none">
+      <span>🔴 Recording voice note... <b id="recTimer">00:00</b></span>
+      <div class="badges">
+        <button type="button" class="btn sm ghost" onclick="cancelVoice()">Cancel</button>
+        <button type="button" class="btn sm" onclick="stopAndSendVoice('${id}')">Send Voice</button>
+      </div>
+    </div>
+    ${canSend ? `<div class="composer">
+      <input type="file" id="cf" hidden accept="*/*" onchange="pickFile('${id}')">
+      <button type="button" class="plus" onclick="document.getElementById('cf').click()" title="Attach Photo, PDF, Word, Excel, Notes (max 20MB)">+</button>
+      <button type="button" id="micBtn" class="mic-btn" onclick="toggleVoice('${id}')" title="Record Voice Message">🎙️</button>
+      <input id="mt" placeholder="Write message, note, or attach any file..." style="margin:0" onkeydown="if(event.key==='Enter')sendMsg('${id}')">
+      <button type="button" class="btn" onclick="sendMsg('${id}')">Send</button>
+    </div>` : `<div class="quiet-banner">🔇 Quiet Mode is ON — Only Teacher &amp; CR can send messages right now.</div>`}`);
   await loadMsgs(id);
   if (ch) sb.removeChannel(ch);
-  ch = sb.channel('room-' + id).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'room_id=eq.' + id }, () => loadMsgs(id)).subscribe();
+  ch = sb.channel('room-' + id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: 'room_id=eq.' + id }, () => loadMsgs(id))
+    .subscribe();
 }
 async function postAnnouncement(bid, tid) {
   const r = await ask('Pin Batch Notice (Auto-Notifies All)', [
@@ -800,27 +997,211 @@ async function postAnnouncement(bid, tid) {
   await q(sb.from('announcements').insert({ batch_id: bid, teacher_id: tid, type: r.ty, title: r.ti, body: r.bo || '', is_pinned: true }));
   toast('Pinned & notified batch!', 'ok'); draw();
 }
-async function loadMsgs(id) {
-  const ms = await q(sb.from('messages').select('*,profiles(name)').eq('room_id', id).order('id').limit(150));
+const fmtBytes = b => !b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const isVoiceFile = name => /^(voice_note_|audio_)/i.test(name || '') || /\.(webm|ogg|mp3|m4a|wav)$/i.test(name || '');
+const fileExtBadge = name => {
+  const ext = (String(name || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 4);
+  return ext;
+};
+const signedCache = {};
+async function getSigned(path) {
+  if (signedCache[path]) return signedCache[path];
+  const { data } = await sb.storage.from('chat-files').createSignedUrl(path, 3600);
+  if (data?.signedUrl) signedCache[path] = data.signedUrl;
+  return data?.signedUrl || '';
+}
+
+const fmtMsgTime = ts => {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+};
+const fmtDayLabel = ts => {
+  const dStr = iso(new Date(ts));
+  if (dStr === today()) return 'Today';
+  if (dStr === addDays(-1)) return 'Yesterday';
+  return fmtDate(dStr);
+};
+
+function renderMsgList(id) {
   const el = document.getElementById('msgs'); if (!el || view.room !== id) return;
-  el.innerHTML = ms.map(m => `<div class="msg ${m.sender_id === me.id ? 'me' : ''}"><small>${esc(m.profiles?.name || '')}</small>${m.file_url
-    ? `<button class="link" onclick="openFile('${esc(m.file_url)}')">${m.msg_type === 'image' ? 'Photo' : m.msg_type === 'pdf' ? 'PDF' : 'File'}: ${esc(m.file_name)}</button>` : esc(m.body)}</div>`).join('') || '<p class="muted">No messages yet. Say hello!</p>';
+  const byId = Object.fromEntries(roomCacheMsgs.map(m => [m.id, m]));
+  const qStr = chatQ.toLowerCase();
+  const list = roomCacheMsgs.filter(m => {
+    if (chatTab === 'notes' && !(m.file_url && m.msg_type !== 'image' && !isVoiceFile(m.file_name))) return false;
+    if (chatTab === 'photos' && !(m.file_url && m.msg_type === 'image')) return false;
+    if (chatTab === 'voice' && !(m.file_url && isVoiceFile(m.file_name))) return false;
+    if (qStr && !(String(m.body || '').toLowerCase().includes(qStr) || String(m.file_name || '').toLowerCase().includes(qStr) || String(m.profiles?.name || '').toLowerCase().includes(qStr))) return false;
+    return true;
+  });
+
+  let lastDay = '';
+  el.innerHTML = list.map(m => {
+    const dayLbl = fmtDayLabel(m.created_at);
+    const divider = dayLbl !== lastDay ? `<div class="date-div">${esc(dayLbl)}</div>` : '';
+    lastDay = dayLbl;
+
+    const mine = m.sender_id === me.id;
+    const canDel = mine || view.isRoomAdmin || prof?.is_developer;
+    const parent = m.reply_to_id ? byId[m.reply_to_id] : null;
+    const quoteHtml = parent ? `<div class="reply-quote"><b>${esc(parent.profiles?.name || 'User')}:</b> ${esc(parent.file_name || (parent.body || '').slice(0, 70))}</div>` : '';
+
+    let content = esc(m.body);
+    if (m.file_url) {
+      if (isVoiceFile(m.file_name)) {
+        content = `<div style="font-size:11.5px;font-weight:700;margin-bottom:2px">🎙️ Voice Note ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</div><audio class="msg-audio" controls data-signed-media="${esc(m.file_url)}"></audio>`;
+      } else if (m.msg_type === 'image') {
+        content = `<img class="msg-img" alt="${esc(m.file_name || 'Photo')}" data-signed-img="${esc(m.file_url)}" onclick="openFile('${esc(m.file_url)}')">`
+          + `<div style="font-size:11px;opacity:.8;margin-top:3px">${esc(m.file_name || 'Photo')} ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</div>`;
+      } else {
+        const ext = fileExtBadge(m.file_name);
+        content = `<button type="button" class="msg-file" onclick="openFile('${esc(m.file_url)}')">
+          <span class="file-badge">${esc(ext)}</span>
+          <div style="min-width:0;flex:1"><div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file_name || 'Attachment')}</div>
+          <div style="font-size:11px;opacity:.75">${fmtBytes(m.file_size) || 'Tap to open / download'}</div></div>
+        </button>`;
+      }
+    }
+
+    const reacts = m.reactions || {};
+    const emojis = ['👍', '❤️', '✅'];
+    const reactHtml = emojis.map(em => {
+      const arr = Array.isArray(reacts[em]) ? reacts[em] : [];
+      const hasMe = arr.includes(me.id);
+      return `<button type="button" class="react-btn ${hasMe ? 'mine' : ''}" onclick="reactMsg(${m.id},'${em}','${id}')">${em}${arr.length ? ' ' + arr.length : ''}</button>`;
+    }).join('');
+
+    return `${divider}<div class="msg ${mine ? 'me' : ''}">
+      <small>${esc(m.profiles?.name || '')}</small>
+      ${quoteHtml}
+      ${content}
+      <div class="msg-meta">
+        <span>${fmtMsgTime(m.created_at)}</span>
+        <span style="display:flex;gap:8px">
+          <button type="button" class="msg-act-link" onclick="setReply(${m.id})">Reply</button>
+          ${canDel ? `<button type="button" class="msg-act-link" onclick="deleteMsg(${m.id},'${id}')">Delete</button>` : ''}
+        </span>
+      </div>
+      <div class="msg-actions">${reactHtml}</div>
+    </div>`;
+  }).join('') || '<p class="muted" style="text-align:center;padding:24px 0">No matching messages or files.</p>';
+
   el.lastElementChild?.scrollIntoView();
+  el.querySelectorAll('[data-signed-img]').forEach(async imgEl => { const u = await getSigned(imgEl.dataset.signedImg); if (u) imgEl.src = u; });
+  el.querySelectorAll('[data-signed-media]').forEach(async audEl => { const u = await getSigned(audEl.dataset.signedMedia); if (u) audEl.src = u; });
 }
-async function sendMsg(id) { const el = document.getElementById('mt'), body = el.value.trim(); if (!body) return; el.value = ''; await q(sb.from('messages').insert({ room_id: id, body })); loadMsgs(id); }
+
+async function loadMsgs(id) {
+  roomCacheMsgs = await q(sb.from('messages').select('*,profiles(name)').eq('room_id', id).order('id').limit(200));
+  renderMsgList(id);
+}
+function setChatTab(t, id) { chatTab = t; draw(); }
+function setChatQ(v, id) { chatQ = v; renderMsgList(id); }
+function setReply(msgId) {
+  const m = roomCacheMsgs.find(x => x.id === msgId); if (!m) return;
+  replyTarget = m;
+  const bar = document.getElementById('replyBar');
+  if (bar) {
+    bar.style.display = 'flex';
+    document.getElementById('replyWho').textContent = m.profiles?.name || 'User';
+    document.getElementById('replyPrev').textContent = m.file_name || (m.body || '').slice(0, 60);
+  }
+  document.getElementById('mt')?.focus();
+}
+function clearReply() { replyTarget = null; const bar = document.getElementById('replyBar'); if (bar) bar.style.display = 'none'; }
+async function sendMsg(id) {
+  const el = document.getElementById('mt'), body = el.value.trim(); if (!body) return;
+  el.value = '';
+  const payload = { room_id: id, body };
+  if (replyTarget) payload.reply_to_id = replyTarget.id;
+  clearReply();
+  const { error } = await sb.from('messages').insert(payload);
+  if (error) {
+    if (error.message.includes('reply_to_id')) { await q(sb.from('messages').insert({ room_id: id, body })); }
+    else { toast(error.message, 'bad'); return; }
+  }
+  loadMsgs(id);
+}
+async function deleteMsg(msgId, roomId) {
+  if (!await ask('Delete this message?', [{ type: 'note', label: 'This removes the message for everyone in the chat.' }], 'Delete')) return;
+  await q(sb.from('messages').delete().eq('id', msgId));
+  toast('Message deleted'); loadMsgs(roomId);
+}
+async function reactMsg(msgId, emoji, roomId) {
+  const { error } = await sb.rpc('toggle_reaction', { p_msg_id: msgId, p_emoji: emoji });
+  if (error) return toast('Run Tuitly_V4_Chat_Patch.sql in Supabase SQL Editor to enable reactions', 'bad');
+  loadMsgs(roomId);
+}
+async function toggleQuiet(roomId, nextVal) {
+  const { error } = await sb.from('chat_rooms').update({ only_admins_can_send: nextVal }).eq('id', roomId);
+  if (error) return toast('Run Tuitly_V4_Chat_Patch.sql in Supabase SQL Editor to enable Quiet Mode', 'bad');
+  toast(nextVal ? 'Quiet Mode ON (Teacher & CR only)' : 'All members can chat now', 'ok');
+  draw();
+}
+
 async function pickFile(id) {
-  const f = document.getElementById('cf').files[0]; if (!f) return;
+  const input = document.getElementById('cf');
+  const f = input.files[0]; if (!f) return;
+  input.value = '';
   if (f.size > 20 * 1048576) return toast('Max file size is 20 MB', 'bad');
-  const path = `${id}/${Date.now()}_${f.name.replace(/[^\w.-]/g, '_')}`;
-  const up = await sb.storage.from('chat-files').upload(path, f);
+  toast('Uploading ' + f.name + '...');
+  const safeName = f.name.replace(/[^\w.-]/g, '_');
+  const path = `${id}/${Date.now()}_${safeName}`;
+  const up = await sb.storage.from('chat-files').upload(path, f, { contentType: f.type || 'application/octet-stream' });
   if (up.error) return toast(up.error.message, 'bad');
-  await q(sb.from('messages').insert({ room_id: id, msg_type: f.type.startsWith('image/') ? 'image' : f.type === 'application/pdf' ? 'pdf' : 'file', file_url: path, file_name: f.name, file_size: f.size }));
-  toast('File uploaded!', 'ok'); loadMsgs(id);
+  const mtype = f.type.startsWith('image/') ? 'image' : (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) ? 'pdf' : 'file';
+  await q(sb.from('messages').insert({ room_id: id, msg_type: mtype, file_url: path, file_name: f.name, file_size: f.size }));
+  toast('Sent: ' + f.name, 'ok'); loadMsgs(id);
 }
+
+let mediaRec = null, voiceChunks = [], voiceTimer = null, voiceSecs = 0, voiceRoomId = null, voiceCancel = false;
+async function toggleVoice(roomId) {
+  if (mediaRec && mediaRec.state === 'recording') return stopAndSendVoice(roomId);
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    return toast('Voice recording not supported on this browser', 'bad');
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+    mediaRec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    voiceChunks = []; voiceSecs = 0; voiceRoomId = roomId; voiceCancel = false;
+    mediaRec.ondataavailable = e => { if (e.data && e.data.size > 0) voiceChunks.push(e.data); };
+    mediaRec.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      clearInterval(voiceTimer);
+      const rb = document.getElementById('recBar'); if (rb) rb.style.display = 'none';
+      const mb = document.getElementById('micBtn'); if (mb) mb.classList.remove('rec');
+      if (voiceCancel || !voiceChunks.length) return;
+      const actualMime = mediaRec.mimeType || mime || 'audio/webm';
+      const ext = actualMime.includes('mp4') ? 'm4a' : 'webm';
+      const blob = new Blob(voiceChunks, { type: actualMime });
+      if (blob.size > 20 * 1048576) return toast('Voice note exceeds 20 MB', 'bad');
+      toast('Sending voice note...');
+      const fname = `voice_note_${Date.now()}.${ext}`;
+      const path = `${voiceRoomId}/${fname}`;
+      const up = await sb.storage.from('chat-files').upload(path, blob, { contentType: actualMime });
+      if (up.error) return toast(up.error.message, 'bad');
+      await q(sb.from('messages').insert({ room_id: voiceRoomId, msg_type: 'file', file_url: path, file_name: fname, file_size: blob.size }));
+      toast('Voice note sent!', 'ok');
+      loadMsgs(voiceRoomId);
+    };
+    mediaRec.start();
+    const rb = document.getElementById('recBar'); if (rb) rb.style.display = 'flex';
+    const mb = document.getElementById('micBtn'); if (mb) mb.classList.add('rec');
+    voiceTimer = setInterval(() => {
+      voiceSecs++;
+      const el = document.getElementById('recTimer');
+      if (el) el.textContent = String(Math.floor(voiceSecs / 60)).padStart(2, '0') + ':' + String(voiceSecs % 60).padStart(2, '0');
+    }, 1000);
+  } catch (e) { toast('Microphone permission denied', 'bad'); }
+}
+function stopAndSendVoice() { if (mediaRec && mediaRec.state === 'recording') mediaRec.stop(); }
+function cancelVoice() { voiceCancel = true; if (mediaRec && mediaRec.state === 'recording') mediaRec.stop(); toast('Voice recording cancelled'); }
+
 async function openFile(path) {
-  const { data, error } = await sb.storage.from('chat-files').createSignedUrl(path, 3600);
-  if (error) return toast(error.message, 'bad');
-  window.open(data.signedUrl, '_blank');
+  const u = await getSigned(path);
+  if (!u) return toast('Could not open file', 'bad');
+  window.open(u, '_blank');
 }
 
 async function profileView() {
@@ -835,6 +1216,7 @@ async function profileView() {
       <div><label>WhatsApp</label><input id="pq" value="${esc(c?.whatsapp || '')}" inputmode="tel"></div>
     </div>
     <button class="btn full" onclick="saveProfile()">Save Profile</button>
+    <button class="btn gold full" style="margin-top:8px" onclick="enableMobilePush()">🔔 ${('Notification' in window && Notification.permission === 'granted') ? 'Mobile Push Active (Re-sync Device)' : 'Enable Mobile Push Notifications'}</button>
     ${tp && sp ? '' : `<button class="btn ghost full" style="margin-top:8px" onclick="chooseRole('${other}',true)">Also Enable ${other.toUpperCase()} Mode</button>`}
     <button class="btn danger full" style="margin-top:8px" onclick="signOut()">Sign Out</button>
   </div>`);
@@ -905,7 +1287,7 @@ async function setUserStatus(id, status) { await q(sb.from('profiles').update({ 
 async function setVerified(id, v) { await q(sb.from('teacher_profiles').update({ is_verified: v }).eq('user_id', id)); draw(); }
 async function resolveReport(id) { await q(sb.from('reports').update({ status: 'resolved' }).eq('id', id)); draw(); }
 
-Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore });
+Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);

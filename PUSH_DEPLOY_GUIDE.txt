@@ -1,0 +1,22 @@
+TUITLY V5 — FULL MOBILE PUSH NOTIFICATION SETUP (৳0/month)
+
+=== STEP 1: SQL & GITHUB UPDATE (1 Minute — Instant Realtime + Sound + Phone Popup) ===
+1. Supabase Dashboard -> SQL Editor -> New Query -> Paste & RUN 'Tuitly_V5_Notif_Patch.sql'.
+2. Upload & replace 'index.html', 'app.js', 'sw.js' in your GitHub repo (rajansaha1025-oss/tuitly).
+   (Already enables: Chat + Payment + Time/Place + Pin Notice live realtime bell, chime sound, and mobile push subscribe button!)
+
+=== STEP 2: LOCK-SCREEN PUSH EVEN WHEN APP IS CLOSED (3 Minutes — 100% Free) ===
+1. Open Supabase Dashboard -> Edge Functions -> Click "Deploy a new function" -> "Via Editor".
+2. Function name: send-push
+3. Paste the entire contents of 'supabase_send_push_edge_function.ts' and click "Deploy".
+4. Go to Edge Functions -> Secrets -> Add these 3 secrets:
+   - VAPID_PUBLIC_KEY  = BMXog-4shSGekXCEM0P787BeZtWxX9T_0xn7Co_gDfWr4e9U2SY-Jk4HBzfqLZuQ0Uoiskz1kIatnWQpBSoE1Z8
+   - VAPID_PRIVATE_KEY = TXPJTLBZs4IGpuBKWdFoUNH1G_6K6gyaHI--OCuaGhg
+   - VAPID_SUBJECT     = mailto:mitulroy1111@gmail.com
+5. Go to Database -> Webhooks -> Click "Create a new hook":
+   - Name: notify-push
+   - Table: public.notifications
+   - Events: Check ONLY "Insert"
+   - Type: Supabase Edge Functions -> Select "send-push" -> Click "Create webhook".
+
+DONE! Now tap "🔔 Enable Mobile Push" once in Tuitly Profile (or Notifications) on your phone, and you will receive lock-screen push notifications even when Tuitly is completely closed!
