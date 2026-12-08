@@ -1,1 +1,9 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.rajansaha1025_oss.twa",
+        "sha256_cert_fingerprints": ["48:16:3F:39:FA:C5:51:E3:E2:6B:20:0C:21:43:AE:9B:9D:7E:0C:87:DE:F0:31:5E:CA:B8:C4:C2:40:2B:F5:71"]
+      }
+    }]
 
