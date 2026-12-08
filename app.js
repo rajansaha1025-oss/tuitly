@@ -18,6 +18,9 @@ const hmRange = (s, e) => !s ? '' : (!e ? hm(s, true) : `${hm(s, false)} – ${h
 const fmtDate = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const taka = n => '৳' + Number(n || 0).toLocaleString('en-IN');
 const tag = (s, cls = '') => `<span class="tag ${cls || s}">${esc(s)}</span>`;
+const avatarHtml = (url, name, size = 'sm') => url
+  ? `<img class="avatar ${size}" src="${esc(url)}" alt="${esc(name || '')}">`
+  : `<span class="avatar ${size}">${esc((name || 'U').trim().slice(0, 1).toUpperCase())}</span>`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const NONE = ['00000000-0000-0000-0000-000000000000'];
 const wa = (phone, text) => {
@@ -161,7 +164,7 @@ if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
 
-let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', replyTarget = null, roomCacheMsgs = [];
+let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '';
 
 /* ---------- auth & roles ---------- */
 async function boot() {
@@ -178,7 +181,9 @@ async function boot() {
   if ((mode === 'teacher' && !tp) || (mode === 'student' && !sp) || !mode) mode = tp ? 'teacher' : 'student';
   await refreshMeta();
   startNotifStream();
-  go('home');
+  const urlTid = new URLSearchParams(location.search).get('teacher');
+  if (urlTid) go('teacherProfile', { id: urlTid });
+  else go('home');
 }
 
 let authTab = 'signin';
@@ -384,7 +389,7 @@ const ICON = {
 const svg = n => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
 const navItems = () => [
   ...(mode === 'teacher'
-    ? [['home', 'Tuitions & Batches', 'batches'], ['schedule', 'Schedule', 'calendar'], ['fees', 'Fee Ledger', 'wallet'], ['chat', 'Chat & Notes', 'chat']]
+    ? [['home', 'Tuitions & Batches', 'batches'], ['schedule', 'Schedule', 'calendar'], ['fees', 'Fee Ledger', 'wallet'], ['explore', 'Find People', 'compass'], ['chat', 'Chat & Notes', 'chat']]
     : [['home', 'My Classes', 'home'], ['explore', 'Find Teachers', 'compass'], ['chat', 'Chat & Notes', 'chat']]),
   ...(prof?.is_developer ? [['admin', 'Admin Panel', 'shield']] : []),
   ['profile', 'Profile', 'profile']
@@ -399,7 +404,7 @@ function shell(html) {
     <aside class="side">
       <div class="brand"><img src="icon-192.png" width="38" height="38" alt="Tuitly" style="border-radius:10px"><div style="flex:1"><b>TUITLY</b><span>${mode === 'teacher' ? 'Teacher Workspace' : 'Student Portal'}</span></div><button class="bell-btn" onclick="openNotifs()" title="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount}</span>` : ''}</button></div>
       ${nav}
-      <div class="who"><b>${esc(prof?.name || 'User')}</b><span class="muted">${mode === 'teacher' ? 'Teacher Mode' : 'Student Mode'}</span>${sw}</div>
+      <div class="who"><div style="display:flex;align-items:center;gap:9px;margin-bottom:4px">${avatarHtml(prof?.photo_url, prof?.name, 'sm')}<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(prof?.name || 'User')}</b><span class="muted">${mode === 'teacher' ? 'Teacher' : 'Student'}</span></div></div>${sw}</div>
     </aside>
     <div class="mw">
       <header class="top"><img src="icon-192.png" width="32" height="32" alt="Tuitly" style="border-radius:8px"><b>TUITLY</b><span class="grow"></span>${sw}<button class="bell-btn" onclick="openNotifs()" title="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount}</span>` : ''}</button></header>
@@ -440,7 +445,7 @@ function setBFilter(f) { bFilter = f; draw(); }
 async function draw() {
   try {
     if (view.n === 'profile') return await profileView();
-    const R = { schedule: scheduleView, fees: feesView, explore: exploreView, chat: chatView, admin: adminView };
+    const R = { schedule: scheduleView, fees: feesView, explore: exploreView, chat: chatView, admin: adminView, teacherProfile: teacherProfileView };
     if (R[view.n]) return await R[view.n]();
     if (view.n === 'newBatch') return newBatchView();
     if (view.n === 'batch') return await batchView();
@@ -469,7 +474,11 @@ async function teacherHome() {
   shell(`
     <div class="page-head">
       <div><h2>Tuitions &amp; Batches</h2><div class="page-sub">Manage single students, batches, 12-class cycles &amp; archive</div></div>
-      <button class="btn" onclick="go('newBatch')">+ New Tuition / Batch</button>
+      <div class="badges">
+        <button class="btn ghost" onclick="shareTeacherProfile('${me.id}')">🔗 Share Profile</button>
+        <button class="btn ghost" onclick="viewFollowers('${me.id}')">👥 Followers</button>
+        <button class="btn" onclick="go('newBatch')">+ New Tuition / Batch</button>
+      </div>
     </div>
 
     <div class="stats">
@@ -480,7 +489,7 @@ async function teacherHome() {
     </div>
 
     ${rq.length ? `<div class="banner">
-      <div><b>${rq.length} Pending Join Request(s)</b><div class="muted">${rq.map(r => `${esc(r.profiles?.name)} → ${esc(r.batches?.name)}`).join(' · ')}</div></div>
+      <div><b>${rq.length} Pending Join Request(s)</b><div class="muted">${rq.map(r => `${r.request_type === 'demo' ? '[DEMO] ' : ''}${esc(r.profiles?.name)} → ${esc(r.batches?.name)}`).join(' · ')}</div></div>
       <div class="badges">${rq.map(r => `
         <button class="btn sm ghost" onclick="contactReq('${r.id}','${r.student_id}')">Chat ${esc(r.profiles?.name?.split(' ')[0])}</button>
         <button class="btn sm" onclick="acceptReq('${r.id}',${+r.batches?.default_fee || 0})">Accept</button>
@@ -612,7 +621,8 @@ async function batchView() {
       </div>
       <div class="badges">
         <button class="btn sm ghost" onclick="openBatchChat('${b.id}')">Batch Chat</button>
-        <button class="btn sm ${b.status === 'archived' ? '' : 'danger'}" onclick="toggleBatchArchive('${b.id}','${b.status}')">${b.status === 'archived' ? 'Reopen Batch' : 'Archive Batch'}</button>
+        <button class="btn sm ghost" onclick="toggleBatchArchive('${b.id}','${b.status}')">${b.status === 'archived' ? 'Reopen' : 'Archive'}</button>
+        <button class="btn sm danger" onclick="deleteBatchPerm('${b.id}')">Delete</button>
       </div>
     </div>
     <div class="tabs">${['members', 'classes', 'fees'].map(t => `<button class="${t === tab ? 'on' : ''}" onclick="setTab('${t}')">${t}</button>`).join('')}</div>
@@ -626,6 +636,13 @@ async function toggleBatchArchive(id, status) {
   await q(sb.from('batches').update({ status: next, archived_at: next === 'archived' ? new Date().toISOString() : null }).eq('id', id));
   toast(next === 'archived' ? 'Batch archived (data preserved)' : 'Batch reopened', 'ok');
   draw();
+}
+async function deleteBatchPerm(id) {
+  if (!await ask('Delete this batch permanently?', [{ type: 'note', label: 'WARNING: This permanently deletes the batch, members, schedule, fees, and chat. Use Archive instead if you want to keep old history.' }], 'Delete Permanently')) return;
+  const { error } = await sb.rpc('delete_batch_permanently', { p_batch: id });
+  if (error) return toast('Run Tuitly_V6_Patch.sql in Supabase SQL Editor first: ' + error.message, 'bad');
+  toast('Batch deleted permanently');
+  go('home');
 }
 
 async function membersTab(b) {
@@ -642,20 +659,33 @@ async function membersTab(b) {
     </div>`;
   }
   const ms = await q(sb.from('batch_members').select('*').eq('batch_id', b.id).eq('status', 'active').order('joined_at'));
-  return `<div class="card" style="background:#F8FAFC">
-    <label>Add Student (Offline Name or App User)</label>
-    <div class="row"><input id="mn" placeholder="Student name"><input id="mp" placeholder="Phone (optional)" inputmode="tel"></div>
-    <div class="row"><input id="mf" type="number" inputmode="numeric" placeholder="Fee (blank = ${taka(b.default_fee)})"><button class="btn" style="flex:0 0 auto;margin-bottom:10px" onclick="addMember('${b.id}')">+ Add Student</button></div>
-  </div>
-  <p class="muted" style="margin:6px 0 10px">${ms.length} active student(s). Share an invite code so offline students can link their account.</p>
-  <div class="grid2">${ms.map(m => `<div class="card" style="margin:0">
-    <div class="badges"><b>${esc(m.display_name)}</b>${tag(m.member_type)}${b.cr_user_id && m.student_id === b.cr_user_id ? tag('CR', 'cr') : ''}</div>
-    <div class="muted" style="margin-top:4px">${esc(m.phone || 'No phone')} · ${taka(m.fee_amount ?? b.default_fee)}${m.member_type === 'named' ? ` · Code: <code>${esc(m.invite_code)}</code>` : ''}</div>
-    <div style="margin-top:8px">
-      ${m.student_id ? `<button class="link" onclick="setCR('${b.id}','${b.cr_user_id === m.student_id ? '' : m.student_id}')">${b.cr_user_id === m.student_id ? 'Remove CR' : 'Make CR'}</button>` : ''}
-      <button class="link" style="color:var(--bad)" onclick="leaveMember('${m.id}')">Archive</button>
+  return `<div class="grid2" style="margin-bottom:12px">
+    <div class="card" style="margin:0;background:#F0FDF4;border-color:#BBF7D0">
+      <label style="color:var(--g)">1. Add Registered Tuitly Student (Direct)</label>
+      <div class="row"><input id="stuSearch" placeholder="Search by name or email..." style="margin:0" onkeydown="if(event.key==='Enter')searchRegStudents('${b.id}',${+b.default_fee || 0})"><button class="btn sm" style="flex:0 0 auto" onclick="searchRegStudents('${b.id}',${+b.default_fee || 0})">Search</button></div>
+      <div id="stuSearchRes" style="margin-top:8px"></div>
     </div>
-  </div>`).join('')}</div>`;
+    <div class="card" style="margin:0;background:#F8FAFC">
+      <label>2. Add Offline Student (By Name + Invite Code)</label>
+      <div class="row"><input id="mn" placeholder="Student name"><input id="mp" placeholder="Phone (optional)" inputmode="tel"></div>
+      <div class="row"><input id="mf" type="number" inputmode="numeric" placeholder="Fee (blank = ${taka(b.default_fee)})" style="margin:0"><button class="btn sm" style="flex:0 0 auto" onclick="addMember('${b.id}')">+ Add Offline</button></div>
+    </div>
+  </div>
+  <p class="muted" style="margin:6px 0 10px">${ms.length} active student(s). Registered students appear automatically in their app; offline students can join anytime using their Invite Code.</p>
+  <div class="grid2">${ms.map(m => {
+    const shareWa = m.member_type === 'named' ? wa(m.phone || '', `Assalamu Alaikum! Tuitly-te "${b.name}" batch-e join korar jonno ei Invite Code-ta use koro: ${m.invite_code} (Tuitly -> My Classes -> Join Batch). Link: https://rajansaha1025-oss.github.io/tuitly/`) : '';
+    return `<div class="card" style="margin:0">
+      <div class="badges"><b>${esc(m.display_name)}</b>${tag(m.member_type)}${b.cr_user_id && m.student_id === b.cr_user_id ? tag('CR', 'cr') : ''}</div>
+      <div class="muted" style="margin-top:4px">${esc(m.phone || 'No phone')} · ${taka(m.fee_amount ?? b.default_fee)}${m.member_type === 'named' ? ` · Code: <code>${esc(m.invite_code)}</code>` : ''}</div>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${m.member_type === 'named' ? `<button class="btn sm ghost" onclick="copyCode('${esc(m.invite_code)}')">📋 Copy Code</button>` : ''}
+        ${shareWa ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(shareWa)}">Share Code</a>` : ''}
+        ${m.student_id ? `<button class="link" onclick="setCR('${b.id}','${b.cr_user_id === m.student_id ? '' : m.student_id}')">${b.cr_user_id === m.student_id ? 'Remove CR' : 'Make CR'}</button>` : ''}
+        <button class="link" onclick="leaveMember('${m.id}')">Remove (Keep History)</button>
+        <button class="link" style="color:var(--bad)" onclick="deleteMemberPerm('${m.id}')">Delete</button>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
 }
 async function setCount(bid, c) { await q(sb.from('batches').update({ member_count: c }).eq('id', bid)); draw(); }
 async function setCR(bid, uid) { await q(sb.from('batches').update({ cr_user_id: uid || null }).eq('id', bid)); toast(uid ? 'CR assigned' : 'CR removed', 'ok'); draw(); }
@@ -668,6 +698,36 @@ async function leaveMember(id) {
   if (!await ask('Archive this student?', [{ type: 'note', label: 'Their fee and class history stays saved.' }], 'Archive')) return;
   await q(sb.from('batch_members').update({ status: 'archived', left_at: new Date().toISOString() }).eq('id', id));
   toast('Student archived'); draw();
+}
+function copyCode(c) {
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(c).then(() => toast('Copied code: ' + c, 'ok'));
+  else toast('Code: ' + c, 'ok');
+}
+async function searchRegStudents(bid, defFee) {
+  const qStr = val('stuSearch');
+  const box = document.getElementById('stuSearchRes');
+  if (!qStr || qStr.length < 2) return toast('Type at least 2 letters of name or email', 'bad');
+  box.innerHTML = '<div class="muted">Searching...</div>';
+  const { data, error } = await sb.rpc('search_registered_students', { p_q: qStr });
+  if (error) { box.innerHTML = ''; return toast('Run Tuitly_V6_Patch.sql in Supabase first', 'bad'); }
+  if (!data || !data.length) { box.innerHTML = '<div class="muted">No registered Tuitly user found. Add them as Offline Student instead.</div>'; return; }
+  box.innerHTML = data.map(u => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:5px">
+    <div style="min-width:0"><b style="font-size:13px">${esc(u.name || 'User')}</b><div class="muted" style="font-size:11px">${esc(u.email_hint)} ${u.area ? '· ' + esc(u.area) : ''}</div></div>
+    <button class="btn sm" onclick="addLinkedStudent('${bid}','${u.id}','${esc(u.name || 'Student')}',${defFee})">+ Add</button>
+  </div>`).join('');
+}
+async function addLinkedStudent(bid, sid, sname, defFee) {
+  const r = await ask('Add ' + sname + ' to Batch', [{ name: 'f', type: 'number', label: 'Agreed Fee (৳)', value: defFee }], 'Add Student');
+  if (!r) return;
+  await q(sb.from('batch_members').insert({ batch_id: bid, member_type: 'linked', student_id: sid, display_name: sname, fee_amount: +r.f || defFee }));
+  await sb.from('notifications').insert({ user_id: sid, title: 'Added to a Batch!', body: 'Your teacher added you directly to a batch on Tuitly.', type: 'enroll', ref_id: bid });
+  toast(sname + ' added & linked!', 'ok'); draw();
+}
+async function deleteMemberPerm(id) {
+  if (!await ask('Delete this student permanently?', [{ type: 'note', label: 'Removes this student and their fee/attendance rows from this batch. Use Archive to keep old fee records.' }], 'Delete')) return;
+  const { error } = await sb.rpc('delete_member_permanently', { p_member: id });
+  if (error) return toast('Run Tuitly_V6_Patch.sql in Supabase first: ' + error.message, 'bad');
+  toast('Student deleted permanently'); draw();
 }
 
 async function classesTab(b) {
@@ -771,10 +831,13 @@ async function receive(feeId, remaining) {
 async function studentHome() {
   const ms = await q(sb.from('batch_members').select('id,batches(id,name,location,profiles!teacher_id(name))').eq('student_id', me.id).eq('status', 'active'));
   const bids = ms.map(m => m.batches?.id).filter(Boolean), mids = ms.map(m => m.id);
-  const [ss, fs, ns] = await Promise.all([
+  const flRows = await q(sb.from('follows').select('teacher_id').eq('student_id', me.id));
+  const flIds = flRows.map(x => x.teacher_id);
+  const [ss, fs, ns, flBatches] = await Promise.all([
     q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').in('batch_id', bids.length ? bids : NONE).gte('session_date', today()).lte('session_date', addDays(14)).neq('status', 'cancelled').order('session_date').order('start_time')),
     q(sb.from('fees').select('*,batches(name)').in('member_id', mids.length ? mids : NONE).order('created_at', { ascending: false }).limit(12)),
-    q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(8))
+    q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(8)),
+    flIds.length ? q(sb.from('batches').select('*,profiles!teacher_id(name)').in('teacher_id', flIds).eq('visibility', 'public').neq('status', 'archived').order('created_at', { ascending: false }).limit(6)) : Promise.resolve([])
   ]);
   const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
   shell(`
@@ -782,8 +845,21 @@ async function studentHome() {
     <div class="card"><label>Have an Invite Code from your teacher?</label>
       <div class="row"><input id="ic" placeholder="Enter 8-char code" style="margin:0"><button class="btn" style="flex:0 0 110px" onclick="joinCode()">Join Batch</button></div>
     </div>
+    ${flBatches.length ? `<h3>⭐ New Batches From Teachers You Follow</h3>
+    <div class="grid2" style="margin-bottom:14px">${flBatches.map(b => `<div class="card" style="margin:0;border-color:#FDE68A;background:#FFFDF5">
+      <div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}${tag('Following', 'public')}</div>
+      <div class="muted" style="margin-top:4px">By <b style="color:var(--g);cursor:pointer" onclick="go('teacherProfile',{id:'${b.teacher_id}'})">${esc(b.profiles?.name || 'Teacher')}</b> · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· 📍 ' + esc(b.location) : ''}</div>
+      <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}','enroll')">Request to Join</button><button class="btn sm gold" onclick="requestJoin('${b.id}','${b.teacher_id}','demo')">Free Demo</button><button class="btn sm ghost" onclick="go('teacherProfile',{id:'${b.teacher_id}'})">View Teacher</button></div>
+    </div>`).join('')}</div>` : ''}
     <h3>My Batches</h3>
-    <div class="grid2">${ms.map(m => `<div class="card" style="margin:0"><b>${esc(m.batches?.name)}</b><div class="muted">Teacher: ${esc(m.batches?.profiles?.name || '')} ${m.batches?.location ? '· ' + esc(m.batches?.location) : ''}</div></div>`).join('') || '<p class="muted">Not in any batch yet. Use an invite code or Explore teachers.</p>'}</div>
+    <div class="grid2">${ms.map(m => `<div class="card" style="margin:0">
+      <b>${esc(m.batches?.name)}</b>
+      <div class="muted" style="margin-top:3px">Teacher: ${esc(m.batches?.profiles?.name || '')} ${m.batches?.location ? '· ' + esc(m.batches?.location) : ''}</div>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn sm ghost" onclick="openBatchChat('${m.batches?.id}')">💬 Batch Chat</button>
+        <button class="btn sm danger" onclick="studentLeaveBatch('${m.id}','${esc(m.batches?.name || 'this batch')}')">Leave Batch</button>
+      </div>
+    </div>`).join('') || '<p class="muted">Not in any batch yet. Use an invite code or Explore teachers.</p>'}</div>
     <h3>Upcoming Classes (Next 14 Days)</h3>
     <div class="grid2">${ss.map(s => `<div class="card" style="margin:0"><div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}</div><div style="font-weight:700;color:var(--g);font-size:13.5px;margin-top:4px">${hmRange(s.start_time, s.end_time)}</div><div class="muted">${esc(s.batches?.name)} · ${esc(s.subjects?.name_en || '')}</div></div>`).join('') || '<p class="muted">No upcoming classes.</p>'}</div>
     <h3>My Fees</h3>
@@ -792,6 +868,17 @@ async function studentHome() {
   `);
 }
 async function joinCode() { if (!val('ic')) return; await q(sb.rpc('redeem_invite', { p_code: val('ic') })); toast('Joined batch!', 'ok'); draw(); }
+async function studentLeaveBatch(memberId, bname) {
+  const r = await ask('Leave ' + bname + '?', [
+    { type: 'note', label: 'Your past fee and class records will stay saved safely. Your teacher will be notified.' },
+    { name: 'rs', label: 'Reason (optional)', placeholder: 'e.g., Schedule clash / Course finished' }
+  ], 'Leave Batch');
+  if (!r) return;
+  const { error } = await sb.rpc('leave_batch', { p_member_id: memberId, p_reason: r.rs || null });
+  if (error) return toast('Run Tuitly_V8_Patch.sql in Supabase first: ' + error.message, 'bad');
+  toast('You left ' + bname, 'ok');
+  draw();
+}
 
 async function scheduleView() {
   const ss = await q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).gte('session_date', addDays(-3)).lte('session_date', addDays(14)).order('session_date').order('start_time'));
@@ -842,21 +929,31 @@ async function openBatchChat(bid) {
 }
 
 async function exploreView() {
-  const [ts, bs, fl, rq] = await Promise.all([
-    q(sb.from('teacher_profiles').select('*,profiles(name,area)').neq('user_id', me.id).order('follower_count', { ascending: false }).limit(60)),
+  if (mode === 'teacher' && !view._exInit) { exTab = 'students'; view._exInit = true; }
+  const areaQuery = [exArea, exDist, exDiv].filter(Boolean).join(', ');
+  const [ts, bs, fl, rq, pcs, myBatches, stuList] = await Promise.all([
+    q(sb.from('teacher_profiles').select('*,profiles(name,area,photo_url)').neq('user_id', me.id).order('follower_count', { ascending: false }).limit(60)),
     q(sb.from('batches').select('*,profiles!teacher_id(name,area)').eq('visibility', 'public').neq('status', 'archived').neq('teacher_id', me.id).order('created_at', { ascending: false }).limit(60)),
     q(sb.from('follows').select('teacher_id').eq('student_id', me.id)),
-    q(sb.from('enroll_requests').select('batch_id,status').eq('student_id', me.id))
+    q(sb.from('enroll_requests').select('batch_id,status').eq('student_id', me.id)),
+    sb.from('profile_contacts').select('user_id,phone,whatsapp').then(r => r.data || []),
+    mode === 'teacher' ? q(sb.from('batches').select('id,name,default_fee').eq('teacher_id', me.id).neq('status', 'archived').eq('member_mode', 'linked_or_named')) : Promise.resolve([]),
+    exTab === 'students' ? sb.rpc('search_students_directory', { p_q: exQ, p_class: exStuCls, p_group: exStuGrp, p_area: exArea || exDist || exDiv }).then(r => r.data || []) : Promise.resolve([])
   ]);
-  const fol = new Set(fl.map(x => x.teacher_id)), req = Object.fromEntries(rq.map(x => [x.batch_id, x.status]));
+
+  const fol = new Set(fl.map(x => x.teacher_id));
+  const req = Object.fromEntries(rq.map(x => [x.batch_id, x.status]));
+  const contactMap = Object.fromEntries((pcs || []).map(x => [x.user_id, x]));
   const myLoc = parseLoc(prof?.area || '');
-  const scoreLoc = txt => {
-    const t = String(txt || '').toLowerCase();
-    if (exArea && t.includes(exArea.toLowerCase())) return 3;
-    if (exDist && t.includes(exDist.toLowerCase())) return 2;
-    if (myLoc.area && t.includes(myLoc.area.toLowerCase())) return 3;
-    if (myLoc.dist && t.includes(myLoc.dist.toLowerCase())) return 2;
-    return 0;
+
+  const scoreItem = (locTxt, isFollowed = false) => {
+    let sc = isFollowed ? 10 : 0; // Followed teachers & batches always rank FIRST!
+    const t = String(locTxt || '').toLowerCase();
+    if (exArea && t.includes(exArea.toLowerCase())) sc += 3;
+    else if (exDist && t.includes(exDist.toLowerCase())) sc += 2;
+    else if (myLoc.area && t.includes(myLoc.area.toLowerCase())) sc += 3;
+    else if (myLoc.dist && t.includes(myLoc.dist.toLowerCase())) sc += 2;
+    return sc;
   };
   const matchFilter = (locTxt, textTxt, lvl) => {
     const l = String(locTxt || '').toLowerCase(), tx = String(textTxt || '').toLowerCase();
@@ -868,22 +965,29 @@ async function exploreView() {
     return true;
   };
 
-  const fBatches = bs.filter(b => matchFilter((b.location || '') + ' ' + (b.profiles?.area || ''), b.name + ' ' + (b.profiles?.name || ''), b.level))
-    .sort((a, b) => scoreLoc(b.location) - scoreLoc(a.location));
-  const fTeachers = ts.filter(t => matchFilter(t.profiles?.area || '', (t.profiles?.name || '') + ' ' + (t.qualification || '') + ' ' + (t.bio || ''), null))
-    .sort((a, b) => scoreLoc(b.profiles?.area) - scoreLoc(a.profiles?.area));
+  const fBatches = bs.filter(b => matchFilter((b.location || '') + ' ' + (b.profiles?.area || ''), b.name + ' ' + (b.profiles?.name || '') + ' ' + (b.subject_ids || []).map(subName).join(' '), b.level))
+    .sort((a, b) => scoreItem(b.location, fol.has(b.teacher_id)) - scoreItem(a.location, fol.has(a.teacher_id)));
+
+  const fTeachers = ts.filter(t => matchFilter(t.profiles?.area || '', (t.profiles?.name || '') + ' ' + (t.university || '') + ' ' + (t.department || '') + ' ' + (t.qualification || '') + ' ' + (t.subject_ids || []).map(subName).join(' '), null))
+    .sort((a, b) => scoreItem(b.profiles?.area, fol.has(b.user_id)) - scoreItem(a.profiles?.area, fol.has(a.user_id)));
 
   const dists = exDiv ? (BD_DIVISIONS[exDiv] || []) : [];
   const areas = exDist ? (BD_AREAS[exDist] || [exDist + ' Sadar', 'Online']) : [];
 
-  shell(`<div class="page-head"><div><h2>Find Teachers &amp; Open Batches</h2><div class="page-sub">Courier-style area filter — find nearby teachers &amp; batches instantly</div></div></div>
+  shell(`<div class="page-head"><div><h2>Find Teachers, Students &amp; Batches</h2><div class="page-sub">Search specifically by name, school/varsity, subject, class, or area · Followed teachers appear first</div></div></div>
+
+  <div class="tabs" style="max-width:440px">
+    <button class="${exTab === 'teachers' ? 'on' : ''}" onclick="setExTab('teachers')">Teachers (${fTeachers.length})</button>
+    <button class="${exTab === 'batches' ? 'on' : ''}" onclick="setExTab('batches')">Open Batches (${fBatches.length})</button>
+    <button class="${exTab === 'students' ? 'on' : ''}" onclick="setExTab('students')">Students</button>
+  </div>
 
   <div class="loc-bar">
     <div class="loc-head">
-      <span class="loc-pill">📍 ${esc([exArea, exDist, exDiv].filter(Boolean).join(', ') || 'All Bangladesh')}</span>
+      <span class="loc-pill">📍 ${esc(areaQuery || 'All Bangladesh')}</span>
       <div class="badges">
         ${prof?.area ? `<button class="btn sm ghost" onclick="useMyArea()">Near Me</button>` : ''}
-        ${(exDiv || exDist || exArea || exQ || exLvl !== 'all') ? `<button class="btn sm ghost" onclick="clearExplore()">Reset</button>` : ''}
+        ${(exDiv || exDist || exArea || exQ || exLvl !== 'all' || exStuCls || exStuGrp) ? `<button class="btn sm ghost" onclick="clearExplore()">Reset</button>` : ''}
       </div>
     </div>
     <div class="grid3" style="margin-bottom:8px">
@@ -891,37 +995,227 @@ async function exploreView() {
       <select onchange="setExDist(this.value)" style="margin:0"><option value="">All Districts</option>${dists.map(d => `<option value="${esc(d)}" ${d === exDist ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <select onchange="setExArea(this.value)" style="margin:0"><option value="">All Areas</option>${areas.map(a => `<option value="${esc(a)}" ${a === exArea ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
     </div>
-    <div class="row">
-      <input id="exSearch" value="${esc(exQ)}" placeholder="Search teacher name, subject, or batch..." style="margin:0" onkeydown="if(event.key==='Enter')applyExSearch()">
-      <select onchange="setExLvl(this.value)" style="flex:0 0 115px;margin:0"><option value="all" ${exLvl === 'all' ? 'selected' : ''}>All Class</option><option value="6-8" ${exLvl === '6-8' ? 'selected' : ''}>6–8</option><option value="9-10" ${exLvl === '9-10' ? 'selected' : ''}>9–10</option><option value="hsc" ${exLvl === 'hsc' ? 'selected' : ''}>HSC</option></select>
+    <div class="row" style="flex-wrap:wrap">
+      <input id="exSearch" value="${esc(exQ)}" placeholder="${exTab === 'students' ? 'Search student name, school/college, email...' : 'Search name, varsity, subject, or batch...'}" style="margin:0;min-width:180px" onkeydown="if(event.key==='Enter')applyExSearch()">
+      ${exTab === 'students' ? `
+        <select onchange="exStuCls=this.value;draw()" style="flex:0 0 130px;margin:0">
+          <option value="">All Classes</option>
+          ${['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10 (SSC)', 'HSC 1st Year', 'HSC 2nd Year'].map(cl => `<option value="${esc(cl)}" ${exStuCls === cl ? 'selected' : ''}>${esc(cl)}</option>`).join('')}
+        </select>
+        <select onchange="exStuGrp=this.value;draw()" style="flex:0 0 120px;margin:0">
+          <option value="">All Groups</option>
+          ${[['general', 'General'], ['science', 'Science'], ['humanities', 'Humanities'], ['business', 'Business']].map(([v, l]) => `<option value="${v}" ${exStuGrp === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      ` : `
+        <select onchange="setExLvl(this.value)" style="flex:0 0 115px;margin:0"><option value="all" ${exLvl === 'all' ? 'selected' : ''}>All Class</option><option value="6-8" ${exLvl === '6-8' ? 'selected' : ''}>6–8</option><option value="9-10" ${exLvl === '9-10' ? 'selected' : ''}>9–10</option><option value="hsc" ${exLvl === 'hsc' ? 'selected' : ''}>HSC</option></select>
+      `}
       <button class="btn sm" style="flex:0 0 auto" onclick="applyExSearch()">Search</button>
     </div>
   </div>
 
-  <h3>Open Batches (${fBatches.length})</h3>
-  <div class="grid2">${fBatches.map(b => `<div class="card" style="margin:0"><div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}${scoreLoc(b.location) >= 3 ? tag('Nearby', 'nearby') : ''}</div>
-    ${(b.subject_ids || []).length ? `<div class="sub-chips">${b.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
-    <div class="muted" style="margin-top:6px">${esc(b.profiles?.name)} · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· 📍 ' + esc(b.location) : ''}</div>
-    <div style="margin-top:8px">${req[b.id] ? tag(req[b.id]) : `<button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}')">Request to Join</button>`}</div></div>`).join('') || '<p class="muted">No matching open batches in this area yet.</p>'}</div>
+  ${exTab === 'teachers' ? `<div class="grid2">${fTeachers.map(t => {
+    const edu = [t.department, t.university].filter(Boolean).join(', ') || t.qualification || '';
+    const stLbl = t.study_status === 'graduate' ? 'Graduate' : t.study_status === 'professional' ? 'Professional' : t.university ? 'Pursuing' : '';
+    const pc = contactMap[t.user_id];
+    const num = pc?.whatsapp || pc?.phone || '';
+    const wlink = num ? wa(num, `Assalamu Alaikum ${t.profiles?.name || 'Sir/Madam'}! Ami Tuitly app theke tuition somporke kotha bolte chai.`) : '';
+    return `<div class="card" style="margin:0;${fol.has(t.user_id) ? 'border-color:#FDE68A' : ''}">
+      <div style="display:flex;gap:12px;align-items:flex-start">
+        <div style="cursor:pointer" onclick="go('teacherProfile',{id:'${t.user_id}'})">${avatarHtml(t.profiles?.photo_url, t.profiles?.name, 'md')}</div>
+        <div style="min-width:0;flex:1">
+          <div class="badges"><b style="cursor:pointer;color:var(--g)" onclick="go('teacherProfile',{id:'${t.user_id}'})">${esc(t.profiles?.name)}</b>${t.is_verified ? tag('verified') : ''}${fol.has(t.user_id) ? tag('⭐ Following', 'public') : ''}${scoreItem(t.profiles?.area) >= 3 ? tag('Nearby', 'nearby') : ''}</div>
+          ${edu ? `<div style="font-size:12.5px;font-weight:600;color:#334155;margin-top:2px">🎓 ${esc(edu)} ${stLbl ? '(' + stLbl + ')' : ''}</div>` : ''}
+          <div class="muted" style="margin-top:2px">📍 ${esc(t.profiles?.area || 'Area not set')} · <button class="link" style="padding:0;font-size:12px" onclick="viewFollowers('${t.user_id}')">${t.follower_count} followers</button> ${t.rating_count > 0 ? `· ★ ${t.rating_avg} (${t.rating_count})` : ''}</div>
+        </div>
+      </div>
+      ${(t.subject_ids || []).length ? `<div class="sub-chips">${t.subject_ids.slice(0, 5).map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
+      <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm" onclick="go('teacherProfile',{id:'${t.user_id}'})">View Profile →</button>
+        <button class="btn sm ${fol.has(t.user_id) ? 'ghost' : 'gold'}" onclick="follow('${t.user_id}',${fol.has(t.user_id)})">${fol.has(t.user_id) ? 'Following ✓' : '+ Follow'}</button>
+        <button class="btn sm ghost" onclick="openChat('${t.user_id}')">💬 Message</button>
+        ${wlink ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(wlink)}">WhatsApp</a>` : ''}
+      </div>
+    </div>`;
+  }).join('') || '<p class="muted">No matching teachers found.</p>'}</div>` : ''}
 
-  <h3>Teachers (${fTeachers.length})</h3>
-  <div class="grid2">${fTeachers.map(t => `<div class="card" style="margin:0"><div class="badges"><b>${esc(t.profiles?.name)}</b>${t.is_verified ? tag('verified') : ''}${scoreLoc(t.profiles?.area) >= 3 ? tag('Nearby', 'nearby') : ''}</div>
-    <div class="muted" style="margin-top:4px">📍 ${esc(t.profiles?.area || 'Area not set')} · ${t.follower_count} followers ${t.qualification ? '· ' + esc(t.qualification) : ''}</div>
-    <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm ${fol.has(t.user_id) ? 'ghost' : ''}" onclick="follow('${t.user_id}',${fol.has(t.user_id)})">${fol.has(t.user_id) ? 'Following' : '+ Follow'}</button>
-    <button class="btn sm ghost" onclick="openChat('${t.user_id}')">Message</button><button class="link" onclick="reportIt('teacher','${t.user_id}')">Report</button></div></div>`).join('') || '<p class="muted">No matching teachers in this area yet.</p>'}</div>`);
+  ${exTab === 'batches' ? `<div class="grid2">${fBatches.map(b => `<div class="card" style="margin:0;${fol.has(b.teacher_id) ? 'border-color:#FDE68A' : ''}">
+    <div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}${fol.has(b.teacher_id) ? tag('⭐ Followed Teacher', 'public') : ''}${scoreItem(b.location) >= 3 ? tag('Nearby', 'nearby') : ''}</div>
+    ${(b.subject_ids || []).length ? `<div class="sub-chips">${b.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
+    <div class="muted" style="margin-top:6px">By <b style="color:var(--g);cursor:pointer" onclick="go('teacherProfile',{id:'${b.teacher_id}'})">${esc(b.profiles?.name)}</b> · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· 📍 ' + esc(b.location) : ''}</div>
+    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${req[b.id] ? tag(req[b.id]) : `<button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}')">Request to Join</button>`}<button class="btn sm ghost" onclick="openChat('${b.teacher_id}')">💬 Message Teacher</button></div>
+  </div>`).join('') || '<p class="muted">No matching open batches found.</p>'}</div>` : ''}
+
+  ${exTab === 'students' ? `<div class="grid2">${stuList.map(s => `<div class="card" style="margin:0">
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      ${avatarHtml(s.photo_url, s.name, 'md')}
+      <div style="min-width:0;flex:1">
+        <div class="badges"><b>${esc(s.name)}</b>${s.class_level ? tag(s.class_level) : ''}${s.group_name ? tag(s.group_name, 'single') : ''}</div>
+        ${s.institute ? `<div style="font-size:12.5px;font-weight:600;color:#334155;margin-top:2px">🏫 ${esc(s.institute)} ${s.medium ? '(' + esc(s.medium) + ')' : ''}</div>` : ''}
+        <div class="muted" style="margin-top:2px">📍 ${esc(s.area || 'Area not set')} ${s.email_hint ? '· ' + esc(s.email_hint) : ''}</div>
+      </div>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+      ${mode === 'teacher' && myBatches.length ? `<button class="btn sm" onclick="quickAddStudentModal('${s.id}','${esc(s.name)}')">+ Add to Batch</button>` : ''}
+      <button class="btn sm ghost" onclick="openChat('${s.id}')">💬 Message</button>
+    </div>
+  </div>`).join('') || '<div class="card muted">No matching students found. (Make sure Tuitly_V9_Patch.sql is run in Supabase SQL Editor!)</div>'}</div>` : ''}`);
 }
+
+async function quickAddStudentModal(sid, sname) {
+  const bs = await q(sb.from('batches').select('id,name,default_fee').eq('teacher_id', me.id).neq('status', 'archived').eq('member_mode', 'linked_or_named'));
+  if (!bs.length) return toast('Create a batch or single student tuition first', 'bad');
+  const r = await ask('Add ' + sname + ' to Tuition / Batch', [
+    { name: 'bid', type: 'select', label: 'Select Batch / Tuition', options: bs.map(b => [b.id, `${b.name} (${taka(b.default_fee)})`]) },
+    { name: 'fee', type: 'number', label: 'Agreed Fee (৳)', value: bs[0].default_fee || 0 }
+  ], 'Add & Link Student');
+  if (!r || !r.bid) return;
+  await q(sb.from('batch_members').insert({ batch_id: r.bid, member_type: 'linked', student_id: sid, display_name: sname, fee_amount: +r.fee || 0 }));
+  await sb.from('notifications').insert({ user_id: sid, title: 'Added to a Batch!', body: (prof?.name || 'Your teacher') + ' added you to a batch on Tuitly.', type: 'enroll', ref_id: r.bid });
+  toast(sname + ' added to batch!', 'ok');
+}
+function setExTab(t) { exTab = t; draw(); }
 function setExDiv(v) { exDiv = v; exDist = ''; exArea = ''; draw(); }
 function setExDist(v) { exDist = v; exArea = ''; draw(); }
 function setExArea(v) { exArea = v; draw(); }
 function setExLvl(v) { exLvl = v; draw(); }
 function applyExSearch() { exQ = val('exSearch'); draw(); }
 function useMyArea() { const p = parseLoc(prof?.area || ''); exDiv = p.div; exDist = p.dist; exArea = p.area; draw(); }
-function clearExplore() { exDiv = ''; exDist = ''; exArea = ''; exLvl = 'all'; exQ = ''; draw(); }
-async function requestJoin(bid, tid) {
-  const r = await ask('Request to Join Batch', [{ name: 'm', label: 'Message to teacher (Class, School/College, preferred time)' }], 'Send Request');
+function clearExplore() { exDiv = ''; exDist = ''; exArea = ''; exLvl = 'all'; exQ = ''; exStuCls = ''; exStuGrp = ''; draw(); }
+
+async function teacherProfileView() {
+  const tid = view.id;
+  const [p, tpRow, cRow, bs, flList, myReq, revList, canRev] = await Promise.all([
+    q(sb.from('profiles').select('*').eq('id', tid).single()),
+    q(sb.from('teacher_profiles').select('*').eq('user_id', tid).maybeSingle()),
+    sb.from('profile_contacts').select('phone,whatsapp').eq('user_id', tid).maybeSingle().then(r => r.data || null),
+    q(sb.from('batches').select('*').eq('teacher_id', tid).eq('visibility', 'public').neq('status', 'archived').order('created_at', { ascending: false })),
+    q(sb.from('follows').select('student_id,created_at,profiles!student_id(name,area)').eq('teacher_id', tid).order('created_at', { ascending: false })),
+    q(sb.from('enroll_requests').select('batch_id,status,request_type').eq('student_id', me.id).eq('teacher_id', tid)),
+    q(sb.from('reviews').select('*,profiles!student_id(name)').eq('teacher_id', tid).order('created_at', { ascending: false }).limit(20)),
+    sb.rpc('has_studied_with', { t: tid }).then(r => !!r.data)
+  ]);
+  const isFol = flList.some(f => f.student_id === me.id);
+  const reqMap = Object.fromEntries(myReq.map(r => [r.batch_id, r]));
+  const phone = cRow?.phone || cRow?.whatsapp || '';
+  const waLink = phone ? wa(phone, `Assalamu Alaikum ${p.name || 'Sir/Madam'}! Ami Tuitly app theke apnar batch somporke jante chai.`) : '';
+
+  shell(`<button class="back" onclick="go('explore')">← Back to Find Teachers</button>
+  <div class="card">
+    <div class="prof-hero">
+      ${avatarHtml(p.photo_url, p.name, 'lg')}
+      <div style="flex:1;min-width:200px">
+        <div class="badges"><h2 style="margin:0">${esc(p.name || 'Teacher')}</h2>${tpRow?.is_verified ? tag('verified') : ''}</div>
+        <div style="font-size:13.5px;font-weight:600;color:#334155;margin-top:4px">
+          ${tpRow?.university ? `🎓 ${esc(tpRow.university)}` : esc(tpRow?.qualification || 'Private Tutor')}
+          ${tpRow?.department ? ' · ' + esc(tpRow.department) : ''}
+          ${tpRow?.study_status ? ` (${esc(tpRow.study_status === 'graduate' ? 'Graduate' : tpRow.study_status === 'professional' ? 'Professional' : 'Pursuing')})` : ''}
+        </div>
+        <div class="muted" style="margin-top:3px">📍 ${esc(p.area || 'Bangladesh')} ${tpRow?.experience_years ? '· ' + tpRow.experience_years + ' yrs exp' : ''}</div>
+      </div>
+      <div class="badges">
+        <button class="btn sm ${isFol ? 'ghost' : 'gold'}" onclick="follow('${tid}',${isFol})">${isFol ? 'Following ✓' : '+ Follow'}</button>
+        <button class="btn sm" onclick="openChat('${tid}')">💬 Message</button>
+        <button class="btn sm ghost" onclick="shareTeacherProfile('${tid}')">🔗 Share</button>
+      </div>
+    </div>
+    ${tpRow?.bio ? `<p style="margin:0 0 12px;font-size:14px;color:#334155">${esc(tpRow.bio)}</p>` : ''}
+    <div class="info-grid">
+      ${tpRow?.qualification ? `<div class="info-item"><span>Qualification</span><b>${esc(tpRow.qualification)}</b></div>` : ''}
+      ${(tpRow?.levels || []).length ? `<div class="info-item"><span>Classes Taught</span><b>${esc(tpRow.levels.map(x => x.toUpperCase()).join(', '))}</b></div>` : ''}
+      ${tpRow?.free_slots ? `<div class="info-item" style="background:#ECFDF5;border-color:#A7F3D0"><span>Available Free Slots</span><b>🕒 ${esc(tpRow.free_slots)}</b></div>` : ''}
+    </div>
+    ${(tpRow?.subject_ids || []).length ? `<div style="margin-top:10px"><div class="muted" style="font-weight:700;margin-bottom:4px">Subject Specialist</div><div class="sub-chips">${tpRow.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div></div>` : ''}
+    <div class="stats" style="grid-template-columns:repeat(3,1fr);margin:12px 0 0">
+      <div class="stat" style="cursor:pointer" onclick="viewFollowers('${tid}')"><div class="lbl">Followers (Tap)</div><div class="val">${flList.length}</div></div>
+      <div class="stat"><div class="lbl">Rating</div><div class="val" style="color:#D97706">★ ${tpRow?.rating_count ? tpRow.rating_avg : 'New'}</div><div class="sub">${tpRow?.rating_count || 0} review(s)</div></div>
+      <div class="stat"><div class="lbl">Public Batches</div><div class="val">${bs.length}</div></div>
+    </div>
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+      <div class="muted">${phone ? `📞 Contact: <b>${esc(phone)}</b>` : '🔒 Phone visible after teacher accepts your request or enables public contact — tap Message to chat.'}</div>
+      <div class="badges">
+        ${waLink ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(waLink)}">WhatsApp Teacher</a>` : ''}
+        <button class="link" onclick="reportIt('teacher','${tid}')">Report</button>
+      </div>
+    </div>
+  </div>
+
+  <h3>Running &amp; Open Batches (${bs.length})</h3>
+  <div class="grid2">${bs.map(b => {
+    const rq = reqMap[b.id];
+    return `<div class="card" style="margin:0">
+      <div class="badges"><b>${esc(b.name)}</b>${tag(b.type)} ${b.level ? tag(b.level) : ''}</div>
+      ${(b.subject_ids || []).length ? `<div class="sub-chips">${b.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
+      <div class="muted" style="margin-top:6px">Fee: <b>${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'}</b> (${b.fee_type === 'cycle_12' ? '12-Class Cycle' : b.fee_type}) ${b.location ? '· 📍 ' + esc(b.location) : ''}</div>
+      <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+        ${rq ? tag((rq.request_type === 'demo' ? 'Demo: ' : 'Enroll: ') + rq.status, rq.status) : `
+          <button class="btn sm" onclick="requestJoin('${b.id}','${tid}','enroll')">Request to Join</button>
+          <button class="btn sm gold" onclick="requestJoin('${b.id}','${tid}','demo')">1-Day Free Demo</button>
+        `}
+      </div>
+    </div>`;
+  }).join('') || '<div class="card muted">This teacher has no public batches listed right now.</div>'}</div>
+
+  <div class="page-head" style="margin-top:18px;margin-bottom:8px">
+    <h3 style="margin:0">Student Reviews (${revList.length})</h3>
+    ${canRev && tid !== me.id ? `<button class="btn sm" onclick="writeReview('${tid}')">★ Write Review</button>` : ''}
+  </div>
+  <div class="grid2">${revList.map(rv => `<div class="card" style="margin:0">
+    <div class="badges"><b>${esc(rv.profiles?.name || 'Student')}</b>${tag('★ ' + rv.rating, 'public')}</div>
+    ${rv.comment ? `<p style="margin:6px 0 0;font-size:13.5px;color:#334155">${esc(rv.comment)}</p>` : ''}
+  </div>`).join('') || '<div class="card muted">No reviews yet. Enrolled students can leave a verified rating &amp; review.</div>'}</div>`);
+}
+
+function shareTeacherProfile(tid) {
+  const link = location.origin + location.pathname + '?teacher=' + tid;
+  if (navigator.share) {
+    navigator.share({ title: 'Tuitly Teacher Profile', text: 'Check out this Teacher profile & batches on Tuitly:', url: link }).catch(() => {});
+  } else if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(link).then(() => toast('Profile link copied! Share in Facebook/WhatsApp', 'ok'));
+  } else {
+    toast(link, 'ok');
+  }
+}
+
+async function writeReview(tid) {
+  const r = await ask('Rate & Review Teacher', [
+    { name: 'rt', type: 'select', label: 'Star Rating', value: '5', options: [['5', '5 ★ — Excellent'], ['4', '4 ★ — Very Good'], ['3', '3 ★ — Good'], ['2', '2 ★ — Fair'], ['1', '1 ★ — Needs Improvement']] },
+    { name: 'cm', label: 'Your Review (Teaching quality, notes, behavior)' }
+  ], 'Submit Review');
   if (!r) return;
-  await q(sb.from('enroll_requests').insert({ batch_id: bid, teacher_id: tid, student_id: me.id, message: r.m || null }));
-  toast('Request sent!', 'ok'); draw();
+  await q(sb.from('reviews').upsert({ teacher_id: tid, student_id: me.id, rating: +r.rt, comment: r.cm || null }, { onConflict: 'teacher_id,student_id' }));
+  toast('Review submitted! Thank you.', 'ok');
+  draw();
+}
+
+async function viewFollowers(tid) {
+  const fl = await q(sb.from('follows').select('student_id,created_at,profiles!student_id(name,area)').eq('teacher_id', tid).order('created_at', { ascending: false }));
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="sheet"><h3>Followers (${fl.length})</h3>
+    ${fl.length ? fl.map(f => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">
+      <div><b>${esc(f.profiles?.name || 'Student')}</b><div class="muted" style="font-size:12px">${esc(f.profiles?.area || 'Bangladesh')}</div></div>
+      ${f.student_id !== me.id ? `<button class="btn sm ghost" data-chat-uid="${f.student_id}">Message</button>` : ''}
+    </div>`).join('') : '<p class="muted">No followers yet.</p>'}
+    <button class="btn full" style="margin-top:14px" data-close>Close</button></div>`;
+  m.onclick = e => {
+    if (e.target === m || e.target.dataset.close !== undefined) m.remove();
+    if (e.target.dataset.chatUid) { const uid = e.target.dataset.chatUid; m.remove(); openChat(uid); }
+  };
+  document.body.appendChild(m);
+}
+async function requestJoin(bid, tid, rtype = 'enroll') {
+  const isDemo = rtype === 'demo';
+  const r = await ask(isDemo ? 'Request 1-Day Free Demo Class' : 'Request to Join Batch', [
+    { name: 'm', label: isDemo ? 'Preferred day/time & your class/school' : 'Message to teacher (Class, School/College, preferred time)' }
+  ], isDemo ? 'Request Demo' : 'Send Request');
+  if (!r) return;
+  const payload = { batch_id: bid, teacher_id: tid, student_id: me.id, message: r.m || null, request_type: rtype };
+  const { error } = await sb.from('enroll_requests').insert(payload);
+  if (error) {
+    if (error.message.includes('request_type')) {
+      await q(sb.from('enroll_requests').insert({ batch_id: bid, teacher_id: tid, student_id: me.id, message: (isDemo ? '[DEMO REQUEST] ' : '') + (r.m || '') }));
+    } else { toast(error.message, 'bad'); return; }
+  }
+  toast(isDemo ? 'Demo class request sent!' : 'Join request sent!', 'ok'); draw();
 }
 async function follow(tid, on) { await q(on ? sb.from('follows').delete().eq('teacher_id', tid).eq('student_id', me.id) : sb.from('follows').insert({ teacher_id: tid, student_id: me.id })); draw(); }
 async function reportIt(type, id) {
@@ -1205,27 +1499,192 @@ async function openFile(path) {
 }
 
 async function profileView() {
-  const c = await q(sb.from('profile_contacts').select('*').eq('user_id', me.id).maybeSingle());
+  const [c, tpd, spd] = await Promise.all([
+    q(sb.from('profile_contacts').select('*').eq('user_id', me.id).maybeSingle()),
+    tp ? q(sb.from('teacher_profiles').select('*').eq('user_id', me.id).maybeSingle()) : Promise.resolve(null),
+    sp ? q(sb.from('student_profiles').select('*').eq('user_id', me.id).maybeSingle()) : Promise.resolve(null)
+  ]);
+  tpSelectedSubs = Array.isArray(tpd?.subject_ids) ? [...tpd.subject_ids] : [];
+  tpSubQ = '';
   const other = mode === 'teacher' ? 'student' : 'teacher';
-  shell(`<div class="card" style="max-width:540px">
-    <h2 style="margin-bottom:12px">Profile &amp; Privacy</h2>
-    <label>Full Name</label><input id="pn" value="${esc(prof.name)}">
-    ${buildLocPicker('pf', prof.area || '', 'Your Area (Division → District → Area)')}
-    <div class="row">
-      <div><label>Phone (Private)</label><input id="pp" value="${esc(c?.phone || '')}" inputmode="tel"></div>
-      <div><label>WhatsApp</label><input id="pq" value="${esc(c?.whatsapp || '')}" inputmode="tel"></div>
+
+  shell(`<div class="card" style="max-width:740px">
+    <div class="prof-hero">
+      <div id="avatarPreview">${avatarHtml(prof.photo_url, prof.name, 'lg')}</div>
+      <div style="flex:1;min-width:200px">
+        <h2 style="margin:0">${esc(prof.name || 'Your Profile')}</h2>
+        <div class="badges" style="margin-top:5px">
+          ${(prof.roles || []).map(r => tag(r)).join('')}
+          ${tpd?.is_verified ? tag('verified') : ''}
+        </div>
+        <div class="muted" style="margin-top:4px">📍 ${esc(prof.area || 'Set your area below')}</div>
+      </div>
+      <div>
+        <input type="file" id="avFile" accept="image/*" hidden onchange="uploadAvatar()">
+        <button type="button" class="btn sm ghost" onclick="document.getElementById('avFile').click()">📷 Change Photo</button>
+      </div>
     </div>
-    <button class="btn full" onclick="saveProfile()">Save Profile</button>
-    <button class="btn gold full" style="margin-top:8px" onclick="enableMobilePush()">🔔 ${('Notification' in window && Notification.permission === 'granted') ? 'Mobile Push Active (Re-sync Device)' : 'Enable Mobile Push Notifications'}</button>
-    ${tp && sp ? '' : `<button class="btn ghost full" style="margin-top:8px" onclick="chooseRole('${other}',true)">Also Enable ${other.toUpperCase()} Mode</button>`}
-    <button class="btn danger full" style="margin-top:8px" onclick="signOut()">Sign Out</button>
+
+    <div class="prof-sec">
+      <div class="prof-sec-title">👤 Basic Info &amp; Contact</div>
+      <div class="row">
+        <div><label>Full Name</label><input id="pn" value="${esc(prof.name)}"></div>
+        <div><label>Gender</label><select id="pg">
+          <option value="" ${!prof.gender ? 'selected' : ''}>Select</option>
+          <option value="male" ${prof.gender === 'male' ? 'selected' : ''}>Male</option>
+          <option value="female" ${prof.gender === 'female' ? 'selected' : ''}>Female</option>
+          <option value="other" ${prof.gender === 'other' ? 'selected' : ''}>Other</option>
+        </select></div>
+      </div>
+      ${buildLocPicker('pf', prof.area || '', 'Your Area (Division → District → Area)')}
+      <div class="row">
+        <div><label>Phone Number (Private)</label><input id="pp" value="${esc(c?.phone || '')}" inputmode="tel" placeholder="017XXXXXXXX"></div>
+        <div><label>WhatsApp Number</label><input id="pq" value="${esc(c?.whatsapp || '')}" inputmode="tel" placeholder="017XXXXXXXX"></div>
+      </div>
+    </div>
+
+    ${tp && tpd ? `<div class="prof-sec">
+      <div class="prof-sec-title">🎓 Teacher Academic &amp; Specialist Profile</div>
+      <div class="row">
+        <div><label>University / Institution</label><input id="t_uni" value="${esc(tpd.university || '')}" placeholder="e.g., BUET, Dhaka University, NSU"></div>
+        <div><label>Status</label><select id="t_st">
+          <option value="pursuing" ${tpd.study_status === 'pursuing' ? 'selected' : ''}>Pursuing (Running Student)</option>
+          <option value="graduate" ${tpd.study_status === 'graduate' ? 'selected' : ''}>Graduate</option>
+          <option value="professional" ${tpd.study_status === 'professional' ? 'selected' : ''}>Professional / Lecturer</option>
+        </select></div>
+      </div>
+      <div class="row">
+        <div><label>Department</label><input id="t_dept" value="${esc(tpd.department || '')}" placeholder="e.g., CSE, Physics, English, BBA"></div>
+        <div><label>Experience (Years)</label><input id="t_exp" type="number" min="0" value="${tpd.experience_years ?? 0}"></div>
+      </div>
+      <div class="row">
+        <div><label>Qualification Summary</label><input id="tq" value="${esc(tpd.qualification || '')}" placeholder="e.g., B.Sc in CSE (4th Year)"></div>
+        <div><label>Teaching Mode</label><select id="t_mode">
+          <option value="both" ${tpd.teaching_mode === 'both' ? 'selected' : ''}>Both (Home &amp; Online)</option>
+          <option value="home" ${tpd.teaching_mode === 'home' ? 'selected' : ''}>Home Tuition Only</option>
+          <option value="online" ${tpd.teaching_mode === 'online' ? 'selected' : ''}>Online Only</option>
+        </select></div>
+      </div>
+      <label>Preferred Class Levels</label>
+      <div class="days">
+        ${[['6-8', 'Class 6–8'], ['9-10', 'Class 9–10 (SSC)'], ['hsc', 'HSC (11–12)']].map(([lv, lb]) => `<label><input type="checkbox" name="tlv" value="${lv}" ${(tpd.levels || []).includes(lv) ? 'checked' : ''}> ${lb}</label>`).join('')}
+      </div>
+      <div class="sub-picker" style="background:#fff">
+        <div class="loc-head"><label style="margin:0">Subject Specialist (Select Multiple)</label><span class="muted" id="tpSubCount">${tpSelectedSubs.length} selected</span></div>
+        <div id="tpSelChips" class="sub-sel-chips"></div>
+        <input id="tpSubSearch" placeholder="Search Physics, Math, গণিত, ICT..." oninput="filterTpSubs(this.value)" style="margin-bottom:6px">
+        <div id="tpSubList" class="sub-list"></div>
+      </div>
+      <label>Available Free Time Slots (For Home/Single Tuition)</label>
+      <input id="t_slots" value="${esc(tpd.free_slots || '')}" placeholder="e.g., Sun/Tue/Thu 5:00 PM – 6:30 PM (Bikal)">
+      <label>Bio / Teaching Approach</label>
+      <textarea id="tb" rows="2" placeholder="Tell students about your teaching style, results, notes...">${esc(tpd.bio || '')}</textarea>
+      <label style="display:flex;align-items:center;gap:8px;margin:4px 0 0;cursor:pointer"><input id="tpub" type="checkbox" style="width:auto;margin:0" ${tpd.show_phone_public ? 'checked' : ''}> Show Phone &amp; WhatsApp publicly on my Teacher Profile</label>
+    </div>` : ''}
+
+    ${sp && spd ? `<div class="prof-sec">
+      <div class="prof-sec-title">📚 Student Academic &amp; Guardian Info</div>
+      <div class="row">
+        <div><label>Current Class</label><select id="s_cls">
+          ${['', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10 (SSC)', 'HSC 1st Year', 'HSC 2nd Year'].map(cl => `<option value="${esc(cl)}" ${spd.class_level === cl ? 'selected' : ''}>${cl || 'Select Class'}</option>`).join('')}
+        </select></div>
+        <div><label>Group</label><select id="s_grp">
+          ${[['general', 'General (6–8)'], ['science', 'Science'], ['humanities', 'Humanities'], ['business', 'Business Studies']].map(([v, l]) => `<option value="${v}" ${spd.group_name === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="row">
+        <div><label>School / College Name</label><input id="s_inst" value="${esc(spd.institute || '')}" placeholder="e.g., Notre Dame College / Ideal School"></div>
+        <div><label>Medium / Version</label><select id="s_med">
+          ${['Bangla Version', 'English Version', 'English Medium'].map(md => `<option value="${md}" ${(spd.medium || 'Bangla Version') === md ? 'selected' : ''}>${md}</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="row">
+        <div><label>Guardian Name</label><input id="s_gn" value="${esc(spd.guardian_name || '')}" placeholder="Father / Mother Name"></div>
+        <div><label>Guardian Phone / WhatsApp</label><input id="s_gp" value="${esc(spd.guardian_phone || '')}" inputmode="tel" placeholder="017XXXXXXXX"></div>
+      </div>
+    </div>` : ''}
+
+    <div class="row" style="flex-wrap:wrap">
+      <button class="btn" onclick="saveProfile()">💾 Save Full Profile</button>
+      <button class="btn gold" onclick="enableMobilePush()">🔔 ${('Notification' in window && Notification.permission === 'granted') ? 'Mobile Push Active' : 'Enable Mobile Push'}</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      ${tp && sp ? '' : `<button class="btn ghost" onclick="chooseRole('${other}',true)">Also Enable ${other.toUpperCase()} Mode</button>`}
+      <button class="btn danger" onclick="signOut()">Sign Out</button>
+    </div>
   </div>`);
+  if (tp && tpd) renderTpSubs();
 }
+
+function renderTpSubs() {
+  const chipsEl = document.getElementById('tpSelChips'), listEl = document.getElementById('tpSubList'), cntEl = document.getElementById('tpSubCount');
+  if (!chipsEl || !listEl) return;
+  if (cntEl) cntEl.textContent = tpSelectedSubs.length + ' selected';
+  chipsEl.innerHTML = tpSelectedSubs.map(id => {
+    const s = allSubs.find(x => x.id === id);
+    return s ? `<span class="sub-sel-chip">${esc(s.name_en)} <button type="button" onclick="toggleTpSub('${id}')">×</button></span>` : '';
+  }).join('') || '<span class="muted" style="font-size:12px">Tap subjects you specialize in below.</span>';
+  const qStr = tpSubQ.toLowerCase();
+  const filtered = allSubs.filter(s => s.is_active && (!qStr || s.name_en.toLowerCase().includes(qStr) || (s.name_bn || '').toLowerCase().includes(qStr)));
+  listEl.innerHTML = filtered.slice(0, 40).map(s => {
+    const picked = tpSelectedSubs.includes(s.id);
+    return `<button type="button" class="sub-opt ${picked ? 'picked' : ''}" onclick="toggleTpSub('${s.id}')">${picked ? '✓ ' : '+ '}[${esc(s.level.toUpperCase())}] ${esc(s.name_en)}</button>`;
+  }).join('');
+}
+function toggleTpSub(id) { const i = tpSelectedSubs.indexOf(id); if (i >= 0) tpSelectedSubs.splice(i, 1); else tpSelectedSubs.push(id); renderTpSubs(); }
+function filterTpSubs(v) { tpSubQ = v; renderTpSubs(); }
+
+async function uploadAvatar() {
+  const f = document.getElementById('avFile')?.files[0]; if (!f) return;
+  if (f.size > 5 * 1048576) return toast('Photo must be under 5 MB', 'bad');
+  toast('Uploading profile photo...');
+  const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${me.id}/avatar_${Date.now()}.${ext}`;
+  const up = await sb.storage.from('avatars').upload(path, f, { upsert: true, contentType: f.type });
+  if (up.error) return toast('Run Tuitly_V7_Profile_Patch.sql in Supabase first: ' + up.error.message, 'bad');
+  const { data } = sb.storage.from('avatars').getPublicUrl(path);
+  prof.photo_url = data.publicUrl;
+  await q(sb.from('profiles').update({ photo_url: prof.photo_url }).eq('id', me.id));
+  toast('Profile photo updated!', 'ok');
+  draw();
+}
+
 async function saveProfile() {
-  prof.name = val('pn'); prof.area = readLocPicker('pf') || prof.area;
-  await q(sb.from('profiles').update({ name: prof.name, area: prof.area || null }).eq('id', me.id));
+  prof.name = val('pn'); prof.area = readLocPicker('pf') || prof.area; prof.gender = val('pg') || null;
+  await q(sb.from('profiles').update({ name: prof.name, area: prof.area || null, gender: prof.gender }).eq('id', me.id));
   await q(sb.from('profile_contacts').update({ phone: val('pp') || null, whatsapp: val('pq') || null }).eq('user_id', me.id));
-  toast('Profile saved!', 'ok');
+
+  if (tp && document.getElementById('tq')) {
+    const tlv = [...document.querySelectorAll('input[name=tlv]:checked')].map(x => x.value);
+    const { error } = await sb.from('teacher_profiles').update({
+      university: val('t_uni') || null,
+      study_status: val('t_st') || 'pursuing',
+      department: val('t_dept') || null,
+      experience_years: +val('t_exp') || 0,
+      qualification: val('tq') || null,
+      teaching_mode: val('t_mode') || 'both',
+      levels: tlv,
+      subject_ids: [...tpSelectedSubs],
+      free_slots: val('t_slots') || '',
+      bio: val('tb') || null,
+      show_phone_public: !!document.getElementById('tpub')?.checked
+    }).eq('user_id', me.id);
+    if (error) return toast('Run Tuitly_V7_Profile_Patch.sql in Supabase first: ' + error.message, 'bad');
+  }
+
+  if (sp && document.getElementById('s_cls')) {
+    const { error } = await sb.from('student_profiles').update({
+      class_level: val('s_cls') || null,
+      group_name: val('s_grp') || 'general',
+      institute: val('s_inst') || null,
+      medium: val('s_med') || 'Bangla Version',
+      guardian_name: val('s_gn') || null,
+      guardian_phone: val('s_gp') || null
+    }).eq('user_id', me.id);
+    if (error) return toast('Run Tuitly_V7_Profile_Patch.sql in Supabase first: ' + error.message, 'bad');
+  }
+  toast('Full profile saved!', 'ok');
+  draw();
 }
 
 async function adminView() {
@@ -1287,7 +1746,7 @@ async function setUserStatus(id, status) { await q(sb.from('profiles').update({ 
 async function setVerified(id, v) { await q(sb.from('teacher_profiles').update({ is_verified: v }).eq('user_id', id)); draw(); }
 async function resolveReport(id) { await q(sb.from('reports').update({ status: 'resolved' }).eq('id', id)); draw(); }
 
-Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush });
+Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);
