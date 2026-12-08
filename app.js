@@ -28,6 +28,131 @@ const wa = (phone, text) => {
 };
 const val = id => (document.getElementById(id)?.value || '').trim();
 
+/* ---------- Bangladesh Courier/Foodpanda-style Location Data (8 Divisions, 64 Districts, Popular Areas) ---------- */
+const BD_DIVISIONS = {
+  'Dhaka': ['Dhaka', 'Gazipur', 'Narayanganj', 'Narsingdi', 'Tangail', 'Munshiganj', 'Manikganj', 'Faridpur', 'Gopalganj', 'Kishoreganj', 'Madaripur', 'Rajbari', 'Shariatpur'],
+  'Chattogram': ['Chattogram', 'Cox\'s Bazar', 'Cumilla', 'Brahmanbaria', 'Chandpur', 'Feni', 'Noakhali', 'Lakshmipur', 'Rangamati', 'Bandarban', 'Khagrachhari'],
+  'Rajshahi': ['Rajshahi', 'Bogura', 'Pabna', 'Sirajganj', 'Natore', 'Naogaon', 'Chapainawabganj', 'Joypurhat'],
+  'Khulna': ['Khulna', 'Jashore', 'Satkhira', 'Kushtia', 'Jhenaidah', 'Bagerhat', 'Chuadanga', 'Magura', 'Meherpur', 'Narail'],
+  'Sylhet': ['Sylhet', 'Moulvibazar', 'Habiganj', 'Sunamganj'],
+  'Barishal': ['Barishal', 'Patuakhali', 'Bhola', 'Pirojpur', 'Barguna', 'Jhalokati'],
+  'Rangpur': ['Rangpur', 'Dinajpur', 'Gaibandha', 'Kurigram', 'Lalmonirhat', 'Nilphamari', 'Panchagarh', 'Thakurgaon'],
+  'Mymensingh': ['Mymensingh', 'Jamalpur', 'Netrokona', 'Sherpur']
+};
+
+const BD_AREAS = {
+  'Dhaka': ['Mirpur-1', 'Mirpur-2', 'Mirpur-10', 'Mirpur-11', 'Mirpur-12', 'Mirpur DOHS', 'Uttara Sector 1-7', 'Uttara Sector 8-14', 'Dhanmondi', 'Mohammadpur', 'Gulshan', 'Banani', 'Bashundhara R/A', 'Badda', 'Rampura', 'Khilgaon', 'Malibagh', 'Motijheel', 'Farmgate', 'Tejgaon', 'Lalbagh', 'Old Dhaka', 'Jatrabari', 'Wari', 'Shyamoli', 'Kallyanpur', 'Savar', 'Keraniganj', 'Online'],
+  'Gazipur': ['Tongi', 'Joydebpur', 'Board Bazar', 'Konabari', 'Gazipur Sadar', 'Kaliakair', 'Sreepur', 'Online'],
+  'Narayanganj': ['Chashara', 'Fatullah', 'Siddhirganj', 'Narayanganj Sadar', 'Rupganj', 'Sonargaon', 'Bandar', 'Online'],
+  'Narsingdi': ['Narsingdi Sadar', 'Madhabdi', 'Shibpur', 'Raipura', 'Palash', 'Ghorashal', 'Belabo', 'Monohardi', 'Online'],
+  'Chattogram': ['Agrabad', 'GEC Circle', 'Nasirabad', 'Panchlaish', 'Halishahar', 'Khulshi', 'Kotwali', 'Chawkbazar', 'Patenga', 'Muradpur', 'Bahaddarhat', 'Online'],
+  'Cumilla': ['Kandirpar', 'Cumilla Sadar', 'Tomson Bridge', 'Cantonment', 'Laksam', 'Daudkandi', 'Online'],
+  'Sylhet': ['Zindabazar', 'Amberkhana', 'Shahjalal Uposhohor', 'Subidbazar', 'Tilagor', 'Mirabazar', 'Sylhet Sadar', 'Online'],
+  'Rajshahi': ['Shaheb Bazar', 'Kazla', 'Motihar', 'Talaimari', 'Uposhohor', 'Rajshahi Sadar', 'Online'],
+  'Khulna': ['Sonadanga', 'Shib Bari', 'Khalishpur', 'Daulatpur', 'Nirala', 'Khulna Sadar', 'Online'],
+  'Mymensingh': ['Town Hall', 'Charpara', 'Ganginarpar', 'Maskanda', 'Mymensingh Sadar', 'Online'],
+  'Bogura': ['Satmatha', 'Bogura Sadar', 'Sherpur', 'Online'],
+  'Barishal': ['Sadar Road', 'Nathullabad', 'Rupatali', 'Barishal Sadar', 'Online'],
+  'Rangpur': ['Jahaj Company More', 'Lalbagh', 'Dhap', 'Rangpur Sadar', 'Online']
+};
+
+function parseLoc(str) {
+  const parts = String(str || '').split(',').map(x => x.trim()).filter(Boolean);
+  let div = '', dist = '', area = '';
+  for (const p of parts) {
+    if (BD_DIVISIONS[p]) { div = p; continue; }
+    for (const [dName, dList] of Object.entries(BD_DIVISIONS)) {
+      if (dList.includes(p)) { dist = p; if (!div) div = dName; }
+    }
+  }
+  const rest = parts.filter(p => p !== div && p !== dist);
+  area = rest.join(', ');
+  return { div, dist, area };
+}
+
+function buildLocPicker(prefix, currentVal, label = 'Location (Division → District → Area)') {
+  const { div, dist, area } = parseLoc(currentVal);
+  const divs = Object.keys(BD_DIVISIONS);
+  const dists = div ? (BD_DIVISIONS[div] || []) : [];
+  const areas = dist ? (BD_AREAS[dist] || [dist + ' Sadar', 'Online']) : [];
+  const isCustom = area && !areas.includes(area);
+  return `<div class="loc-box">
+    <div class="loc-head">
+      <label style="margin:0">${esc(label)}</label>
+      <button type="button" class="btn sm ghost" onclick="detectGPS('${prefix}')">📍 Use Current Location</button>
+    </div>
+    <div class="grid3">
+      <select id="${prefix}_div" onchange="onDivChange('${prefix}')" style="margin:0">
+        <option value="">Division</option>
+        ${divs.map(d => `<option value="${esc(d)}" ${d === div ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+      </select>
+      <select id="${prefix}_dist" onchange="onDistChange('${prefix}')" style="margin:0">
+        <option value="">District</option>
+        ${dists.map(d => `<option value="${esc(d)}" ${d === dist ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+      </select>
+      <select id="${prefix}_area" onchange="onAreaChange('${prefix}')" style="margin:0">
+        <option value="">Area / Thana</option>
+        ${areas.map(a => `<option value="${esc(a)}" ${a === area ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+        <option value="__other__" ${isCustom ? 'selected' : ''}>Other (Type Area)</option>
+      </select>
+    </div>
+    <input id="${prefix}_custom" placeholder="Specific area / road / house (optional)" value="${esc(isCustom ? area : '')}" style="margin:8px 0 0;${isCustom ? '' : 'display:none'}">
+  </div>`;
+}
+
+function onDivChange(p) {
+  const div = val(p + '_div');
+  const distEl = document.getElementById(p + '_dist');
+  const areaEl = document.getElementById(p + '_area');
+  const dists = div ? (BD_DIVISIONS[div] || []) : [];
+  distEl.innerHTML = '<option value="">District</option>' + dists.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  areaEl.innerHTML = '<option value="">Area / Thana</option><option value="__other__">Other (Type Area)</option>';
+  const cus = document.getElementById(p + '_custom');
+  if (cus) cus.style.display = 'none';
+}
+function onDistChange(p) {
+  const dist = val(p + '_dist');
+  const areaEl = document.getElementById(p + '_area');
+  const areas = dist ? (BD_AREAS[dist] || [dist + ' Sadar', 'Online']) : [];
+  areaEl.innerHTML = '<option value="">Area / Thana</option>' + areas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('') + '<option value="__other__">Other (Type Area)</option>';
+}
+function onAreaChange(p) {
+  const a = val(p + '_area');
+  const cus = document.getElementById(p + '_custom');
+  if (cus) cus.style.display = a === '__other__' ? 'block' : 'none';
+}
+function readLocPicker(p) {
+  const div = val(p + '_div'), dist = val(p + '_dist'), aSel = val(p + '_area'), cus = val(p + '_custom');
+  const area = aSel === '__other__' ? cus : aSel;
+  return [area, dist, div].filter(Boolean).join(', ');
+}
+async function detectGPS(p) {
+  if (!navigator.geolocation) return toast('GPS not supported on this browser', 'bad');
+  toast('Detecting your location...');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&accept-language=en`);
+      const d = await r.json();
+      const addr = d.address || {};
+      const areaName = addr.suburb || addr.neighbourhood || addr.quarter || addr.town || addr.village || addr.city_district || '';
+      const rawState = (addr.state || '').replace(' Division', '');
+      const rawDist = (addr.state_district || addr.city || addr.county || '').replace(' District', '');
+      const divMatch = Object.keys(BD_DIVISIONS).find(x => rawState.toLowerCase().includes(x.toLowerCase())) || 'Dhaka';
+      document.getElementById(p + '_div').value = divMatch;
+      onDivChange(p);
+      const distMatch = (BD_DIVISIONS[divMatch] || []).find(x => rawDist.toLowerCase().includes(x.toLowerCase())) || (BD_DIVISIONS[divMatch] || [])[0] || '';
+      if (distMatch) { document.getElementById(p + '_dist').value = distMatch; onDistChange(p); }
+      const areaEl = document.getElementById(p + '_area');
+      const areas = BD_AREAS[distMatch] || [];
+      const exactArea = areas.find(x => areaName && x.toLowerCase().includes(areaName.toLowerCase()));
+      if (exactArea) { areaEl.value = exactArea; onAreaChange(p); }
+      else if (areaName) { areaEl.value = '__other__'; onAreaChange(p); document.getElementById(p + '_custom').value = areaName; }
+      toast('Location detected: ' + (areaName || distMatch), 'ok');
+    } catch (e) { toast('Could not auto-fill address; please select manually', 'bad'); }
+  }, () => toast('Location permission denied', 'bad'), { timeout: 8000 });
+}
+
+
 if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
   $app.innerHTML = `<div class="login-wrap"><div class="login"><img src="icon-192.png" width="76" height="76" alt="Tuitly" style="border-radius:16px"><h1>Tuitly</h1><p class="muted">Open <code>config.js</code> and paste your Supabase <b>Project URL</b> and <b>Anon Key</b> to go live.</p></div></div>`;
   throw new Error('config.js not set');
@@ -36,7 +161,7 @@ if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
 
-let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', ch = null, allSubs = [], unreadCount = 0;
+let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0;
 
 /* ---------- auth & roles ---------- */
 async function boot() {
@@ -286,7 +411,8 @@ function newBatchView() {
     </div>
     <label>Primary Subject (Bangladesh NCTB)</label>
     <select id="sj"><option value="">Select Subject (optional)</option>${allSubs.filter(s => s.is_active).map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
-    <label>Location / Online</label><input id="lo" placeholder="e.g., Mirpur-10 / Online">
+    ${buildLocPicker('nb', prof?.area || '', 'Tuition Area (Division → District → Area)')}
+    <label>Room / House / Online Link (Optional)</label><input id="lo" placeholder="e.g., Road 4, House 12 or Zoom">
     <button class="btn full" onclick="saveBatch()">Create Tuition / Batch</button>
   </div>`);
 }
@@ -297,7 +423,7 @@ async function saveBatch() {
   const b = await q(sb.from('batches').insert({
     teacher_id: me.id, name: val('nm'), type: val('ty'), level: val('lv'),
     member_mode: mm, member_count: mm === 'count_only' ? 1 : 0,
-    subject_ids: val('sj') ? [val('sj')] : [], default_fee: +val('fe') || 0, fee_type: val('ft'), visibility: val('vi'), location: val('lo') || null
+    subject_ids: val('sj') ? [val('sj')] : [], default_fee: +val('fe') || 0, fee_type: val('ft'), visibility: val('vi'), location: [val('lo'), readLocPicker('nb')].filter(Boolean).join(' · ') || null
   }).select().single());
   toast('Created ' + b.name, 'ok');
   go('batch', { id: b.id });
@@ -546,23 +672,80 @@ async function openBatchChat(bid) {
 
 async function exploreView() {
   const [ts, bs, fl, rq] = await Promise.all([
-    q(sb.from('teacher_profiles').select('*,profiles(name,area)').neq('user_id', me.id).order('follower_count', { ascending: false }).limit(30)),
-    q(sb.from('batches').select('*,profiles!teacher_id(name)').eq('visibility', 'public').neq('status', 'archived').neq('teacher_id', me.id).order('created_at', { ascending: false }).limit(30)),
+    q(sb.from('teacher_profiles').select('*,profiles(name,area)').neq('user_id', me.id).order('follower_count', { ascending: false }).limit(60)),
+    q(sb.from('batches').select('*,profiles!teacher_id(name,area)').eq('visibility', 'public').neq('status', 'archived').neq('teacher_id', me.id).order('created_at', { ascending: false }).limit(60)),
     q(sb.from('follows').select('teacher_id').eq('student_id', me.id)),
     q(sb.from('enroll_requests').select('batch_id,status').eq('student_id', me.id))
   ]);
   const fol = new Set(fl.map(x => x.teacher_id)), req = Object.fromEntries(rq.map(x => [x.batch_id, x.status]));
-  shell(`<div class="page-head"><div><h2>Find Teachers &amp; Open Batches</h2><div class="page-sub">Follow teachers or send a join request to public batches</div></div></div>
-  <h3>Open Batches</h3>
-  <div class="grid2">${bs.map(b => `<div class="card" style="margin:0"><div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}</div>
-    <div class="muted" style="margin-top:4px">${esc(b.profiles?.name)} · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· ' + esc(b.location) : ''}</div>
-    <div style="margin-top:8px">${req[b.id] ? tag(req[b.id]) : `<button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}')">Request to Join</button>`}</div></div>`).join('') || '<p class="muted">No open batches yet.</p>'}</div>
-  <h3>Teachers</h3>
-  <div class="grid2">${ts.map(t => `<div class="card" style="margin:0"><div class="badges"><b>${esc(t.profiles?.name)}</b>${t.is_verified ? tag('verified') : ''}</div>
-    <div class="muted" style="margin-top:4px">${esc(t.profiles?.area || '')} · ${t.follower_count} followers ${t.qualification ? '· ' + esc(t.qualification) : ''}</div>
+  const myLoc = parseLoc(prof?.area || '');
+  const scoreLoc = txt => {
+    const t = String(txt || '').toLowerCase();
+    if (exArea && t.includes(exArea.toLowerCase())) return 3;
+    if (exDist && t.includes(exDist.toLowerCase())) return 2;
+    if (myLoc.area && t.includes(myLoc.area.toLowerCase())) return 3;
+    if (myLoc.dist && t.includes(myLoc.dist.toLowerCase())) return 2;
+    return 0;
+  };
+  const matchFilter = (locTxt, textTxt, lvl) => {
+    const l = String(locTxt || '').toLowerCase(), tx = String(textTxt || '').toLowerCase();
+    if (exDiv && !l.includes(exDiv.toLowerCase())) return false;
+    if (exDist && !l.includes(exDist.toLowerCase())) return false;
+    if (exArea && !l.includes(exArea.toLowerCase())) return false;
+    if (exLvl !== 'all' && lvl && lvl !== exLvl) return false;
+    if (exQ && !tx.includes(exQ.toLowerCase()) && !l.includes(exQ.toLowerCase())) return false;
+    return true;
+  };
+
+  const fBatches = bs.filter(b => matchFilter((b.location || '') + ' ' + (b.profiles?.area || ''), b.name + ' ' + (b.profiles?.name || ''), b.level))
+    .sort((a, b) => scoreLoc(b.location) - scoreLoc(a.location));
+  const fTeachers = ts.filter(t => matchFilter(t.profiles?.area || '', (t.profiles?.name || '') + ' ' + (t.qualification || '') + ' ' + (t.bio || ''), null))
+    .sort((a, b) => scoreLoc(b.profiles?.area) - scoreLoc(a.profiles?.area));
+
+  const dists = exDiv ? (BD_DIVISIONS[exDiv] || []) : [];
+  const areas = exDist ? (BD_AREAS[exDist] || [exDist + ' Sadar', 'Online']) : [];
+
+  shell(`<div class="page-head"><div><h2>Find Teachers &amp; Open Batches</h2><div class="page-sub">Courier-style area filter — find nearby teachers &amp; batches instantly</div></div></div>
+
+  <div class="loc-bar">
+    <div class="loc-head">
+      <span class="loc-pill">📍 ${esc([exArea, exDist, exDiv].filter(Boolean).join(', ') || 'All Bangladesh')}</span>
+      <div class="badges">
+        ${prof?.area ? `<button class="btn sm ghost" onclick="useMyArea()">Near Me</button>` : ''}
+        ${(exDiv || exDist || exArea || exQ || exLvl !== 'all') ? `<button class="btn sm ghost" onclick="clearExplore()">Reset</button>` : ''}
+      </div>
+    </div>
+    <div class="grid3" style="margin-bottom:8px">
+      <select onchange="setExDiv(this.value)" style="margin:0"><option value="">All Divisions</option>${Object.keys(BD_DIVISIONS).map(d => `<option value="${esc(d)}" ${d === exDiv ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+      <select onchange="setExDist(this.value)" style="margin:0"><option value="">All Districts</option>${dists.map(d => `<option value="${esc(d)}" ${d === exDist ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+      <select onchange="setExArea(this.value)" style="margin:0"><option value="">All Areas</option>${areas.map(a => `<option value="${esc(a)}" ${a === exArea ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+    </div>
+    <div class="row">
+      <input id="exSearch" value="${esc(exQ)}" placeholder="Search teacher name, subject, or batch..." style="margin:0" onkeydown="if(event.key==='Enter')applyExSearch()">
+      <select onchange="setExLvl(this.value)" style="flex:0 0 115px;margin:0"><option value="all" ${exLvl === 'all' ? 'selected' : ''}>All Class</option><option value="6-8" ${exLvl === '6-8' ? 'selected' : ''}>6–8</option><option value="9-10" ${exLvl === '9-10' ? 'selected' : ''}>9–10</option><option value="hsc" ${exLvl === 'hsc' ? 'selected' : ''}>HSC</option></select>
+      <button class="btn sm" style="flex:0 0 auto" onclick="applyExSearch()">Search</button>
+    </div>
+  </div>
+
+  <h3>Open Batches (${fBatches.length})</h3>
+  <div class="grid2">${fBatches.map(b => `<div class="card" style="margin:0"><div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}${scoreLoc(b.location) >= 3 ? tag('Nearby', 'nearby') : ''}</div>
+    ${(b.subject_ids || []).length ? `<div class="sub-chips">${b.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
+    <div class="muted" style="margin-top:6px">${esc(b.profiles?.name)} · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· 📍 ' + esc(b.location) : ''}</div>
+    <div style="margin-top:8px">${req[b.id] ? tag(req[b.id]) : `<button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}')">Request to Join</button>`}</div></div>`).join('') || '<p class="muted">No matching open batches in this area yet.</p>'}</div>
+
+  <h3>Teachers (${fTeachers.length})</h3>
+  <div class="grid2">${fTeachers.map(t => `<div class="card" style="margin:0"><div class="badges"><b>${esc(t.profiles?.name)}</b>${t.is_verified ? tag('verified') : ''}${scoreLoc(t.profiles?.area) >= 3 ? tag('Nearby', 'nearby') : ''}</div>
+    <div class="muted" style="margin-top:4px">📍 ${esc(t.profiles?.area || 'Area not set')} · ${t.follower_count} followers ${t.qualification ? '· ' + esc(t.qualification) : ''}</div>
     <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm ${fol.has(t.user_id) ? 'ghost' : ''}" onclick="follow('${t.user_id}',${fol.has(t.user_id)})">${fol.has(t.user_id) ? 'Following' : '+ Follow'}</button>
-    <button class="btn sm ghost" onclick="openChat('${t.user_id}')">Message</button><button class="link" onclick="reportIt('teacher','${t.user_id}')">Report</button></div></div>`).join('') || '<p class="muted">No teachers yet.</p>'}</div>`);
+    <button class="btn sm ghost" onclick="openChat('${t.user_id}')">Message</button><button class="link" onclick="reportIt('teacher','${t.user_id}')">Report</button></div></div>`).join('') || '<p class="muted">No matching teachers in this area yet.</p>'}</div>`);
 }
+function setExDiv(v) { exDiv = v; exDist = ''; exArea = ''; draw(); }
+function setExDist(v) { exDist = v; exArea = ''; draw(); }
+function setExArea(v) { exArea = v; draw(); }
+function setExLvl(v) { exLvl = v; draw(); }
+function applyExSearch() { exQ = val('exSearch'); draw(); }
+function useMyArea() { const p = parseLoc(prof?.area || ''); exDiv = p.div; exDist = p.dist; exArea = p.area; draw(); }
+function clearExplore() { exDiv = ''; exDist = ''; exArea = ''; exLvl = 'all'; exQ = ''; draw(); }
 async function requestJoin(bid, tid) {
   const r = await ask('Request to Join Batch', [{ name: 'm', label: 'Message to teacher (Class, School/College, preferred time)' }], 'Send Request');
   if (!r) return;
@@ -646,7 +829,7 @@ async function profileView() {
   shell(`<div class="card" style="max-width:540px">
     <h2 style="margin-bottom:12px">Profile &amp; Privacy</h2>
     <label>Full Name</label><input id="pn" value="${esc(prof.name)}">
-    <label>Area / Location</label><input id="pa" value="${esc(prof.area || '')}" placeholder="e.g., Mirpur, Dhaka">
+    ${buildLocPicker('pf', prof.area || '', 'Your Area (Division → District → Area)')}
     <div class="row">
       <div><label>Phone (Private)</label><input id="pp" value="${esc(c?.phone || '')}" inputmode="tel"></div>
       <div><label>WhatsApp</label><input id="pq" value="${esc(c?.whatsapp || '')}" inputmode="tel"></div>
@@ -657,7 +840,7 @@ async function profileView() {
   </div>`);
 }
 async function saveProfile() {
-  prof.name = val('pn'); prof.area = val('pa');
+  prof.name = val('pn'); prof.area = readLocPicker('pf') || prof.area;
   await q(sb.from('profiles').update({ name: prof.name, area: prof.area || null }).eq('id', me.id));
   await q(sb.from('profile_contacts').update({ phone: val('pp') || null, whatsapp: val('pq') || null }).eq('user_id', me.id));
   toast('Profile saved!', 'ok');
@@ -722,7 +905,7 @@ async function setUserStatus(id, status) { await q(sb.from('profiles').update({ 
 async function setVerified(id, v) { await q(sb.from('teacher_profiles').update({ is_verified: v }).eq('user_id', id)); draw(); }
 async function resolveReport(id) { await q(sb.from('reports').update({ status: 'resolved' }).eq('id', id)); draw(); }
 
-Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin });
+Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);
