@@ -1,0 +1,732 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+const $app = document.getElementById('app');
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const today = () => iso(new Date());
+const addDays = n => iso(new Date(Date.now() + n * 864e5));
+const hm = (t, period = true) => {
+  if (!t) return '';
+  let [h, m] = String(t).split(':');
+  h = +h;
+  const p = h < 4 ? 'Rat' : h < 6 ? 'Vhor' : h < 12 ? 'Sokal' : h < 15 ? 'Dupur' : h < 18 ? 'Bikal' : h < 20 ? 'Sondha' : 'Rat';
+  return `${h % 12 || 12}:${(m || '00').slice(0, 2)} ${h >= 12 ? 'PM' : 'AM'}` + (period ? ` (${p})` : '');
+};
+const hmRange = (s, e) => !s ? '' : (!e ? hm(s, true) : `${hm(s, false)} – ${hm(e, true)}`);
+const fmtDate = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const taka = n => '৳' + Number(n || 0).toLocaleString('en-IN');
+const tag = (s, cls = '') => `<span class="tag ${cls || s}">${esc(s)}</span>`;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const NONE = ['00000000-0000-0000-0000-000000000000'];
+const wa = (phone, text) => {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = '88' + d;
+  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+};
+const val = id => (document.getElementById(id)?.value || '').trim();
+
+if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
+  $app.innerHTML = `<div class="login-wrap"><div class="login"><img src="icon-192.png" width="76" height="76" alt="Tuitly" style="border-radius:16px"><h1>Tuitly</h1><p class="muted">Open <code>config.js</code> and paste your Supabase <b>Project URL</b> and <b>Anon Key</b> to go live.</p></div></div>`;
+  throw new Error('config.js not set');
+}
+
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
+
+let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', ch = null, allSubs = [], unreadCount = 0;
+
+/* ---------- auth & roles ---------- */
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { me = null; return loginView(); }
+  me = session.user;
+  prof = await q(sb.from('profiles').select('*').eq('id', me.id).single());
+  [tp, sp] = await Promise.all([
+    q(sb.from('teacher_profiles').select('user_id').eq('user_id', me.id).maybeSingle()),
+    q(sb.from('student_profiles').select('user_id').eq('user_id', me.id).maybeSingle())
+  ]);
+  if (!tp && !sp) return roleView();
+  try { mode = localStorage.mode; } catch (e) {}
+  if ((mode === 'teacher' && !tp) || (mode === 'student' && !sp) || !mode) mode = tp ? 'teacher' : 'student';
+  await refreshMeta();
+  go('home');
+}
+
+function loginView(msg = '') {
+  $app.innerHTML = `<div class="login-wrap"><div class="login">
+    <img src="icon-192.png" width="84" height="84" alt="Tuitly" style="border-radius:18px;box-shadow:0 4px 12px rgba(27,67,50,.15)">
+    <h1>TUITLY</h1>
+    <p class="muted" style="margin-bottom:18px">Tuition schedule, 12-class cycle &amp; fee ledger</p>
+    <button class="btn gold full" id="g">Continue with Google</button>
+    <div class="or">or sign in with email</div>
+    <input id="em" type="email" placeholder="Email address" autocomplete="email">
+    <input id="pw" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password">
+    <div class="row"><button class="btn" id="si">Sign in</button><button class="btn ghost" id="su">Sign up</button></div>
+    <p class="err">${esc(msg)}</p>
+  </div></div>`;
+  const creds = () => ({ email: val('em'), password: document.getElementById('pw').value });
+  $('#g').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+  $('#si').onclick = async () => { const { error } = await sb.auth.signInWithPassword(creds()); if (error) loginView(error.message); };
+  $('#su').onclick = async () => {
+    const { data, error } = await sb.auth.signUp(creds());
+    if (error) loginView(error.message);
+    else if (!data.session) loginView('Check your email to confirm, then sign in.');
+  };
+}
+
+function roleView() {
+  $app.innerHTML = `<div class="login-wrap"><div class="login">
+    <img src="icon-192.png" width="72" height="72" alt="Tuitly" style="border-radius:16px">
+    <h1>Welcome to Tuitly</h1>
+    <p class="muted" style="margin-bottom:16px">How will you use Tuitly? (You can enable both later)</p>
+    <button class="btn big" onclick="chooseRole('teacher')">I Teach (Teacher)</button>
+    <button class="btn big gold" onclick="chooseRole('student')">I Study (Student)</button>
+  </div></div>`;
+}
+
+async function chooseRole(r, both) {
+  await q(sb.from('profiles').update({ roles: both ? ['teacher', 'student'] : [r] }).eq('id', me.id));
+  await q(sb.from(r === 'teacher' ? 'teacher_profiles' : 'student_profiles').insert({ user_id: me.id }));
+  try { localStorage.mode = r; } catch (e) {}
+  boot();
+}
+function switchMode() { mode = mode === 'teacher' ? 'student' : 'teacher'; try { localStorage.mode = mode; } catch (e) {} go('home'); }
+function signOut() { try { localStorage.removeItem('mode'); } catch (e) {} sb.auth.signOut(); }
+async function refreshMeta() {
+  const [subs, ns] = await Promise.all([
+    q(sb.from('subjects').select('*').order('level').order('sort_order')),
+    q(sb.from('notifications').select('id').eq('is_read', false))
+  ]);
+  allSubs = subs || [];
+  unreadCount = (ns || []).length;
+}
+const subName = id => (allSubs.find(s => s.id === id) || {}).name_en || '';
+async function openNotifs() {
+  const ns = await q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(20));
+  const r = await ask('Notifications (' + ns.length + ')', ns.length
+    ? ns.map(n => ({ type: 'note', label: (n.is_read ? '' : '● ') + n.title + ' — ' + (n.body || '') }))
+    : [{ type: 'note', label: 'No notifications yet.' }], ns.some(n => !n.is_read) ? 'Mark All Read' : 'Close');
+  if (r && ns.some(n => !n.is_read)) {
+    await q(sb.from('notifications').update({ is_read: true }).eq('user_id', me.id).eq('is_read', false));
+    unreadCount = 0;
+    toast('All notifications marked read', 'ok');
+    draw();
+  }
+}
+
+/* ---------- shell, toast & modal ---------- */
+const ICON = {
+  batches: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  wallet: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20M16 15h2"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><path d="M16 8l-2 6-6 2 2-6z"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  shield: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'
+};
+const svg = n => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
+const navItems = () => [
+  ...(mode === 'teacher'
+    ? [['home', 'Tuitions & Batches', 'batches'], ['schedule', 'Schedule', 'calendar'], ['fees', 'Fee Ledger', 'wallet'], ['chat', 'Chat & Notes', 'chat']]
+    : [['home', 'My Classes', 'home'], ['explore', 'Find Teachers', 'compass'], ['chat', 'Chat & Notes', 'chat']]),
+  ...(prof?.is_developer ? [['admin', 'Admin Panel', 'shield']] : []),
+  ['profile', 'Profile', 'profile']
+];
+
+function shell(html) {
+  const act = navItems().some(i => i[0] === view.n) ? view.n : 'home';
+  const nav = navItems().map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${l}</span></button>`).join('');
+  const mobNav = navItems().slice(0, 5).map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${l.split(' ')[0]}</span></button>`).join('');
+  const sw = tp && sp ? `<button class="chip" onclick="switchMode()">${mode === 'teacher' ? 'Teacher' : 'Student'} ⇄</button>` : '';
+  $app.innerHTML = `<div class="app">
+    <aside class="side">
+      <div class="brand"><img src="icon-192.png" width="38" height="38" alt="Tuitly" style="border-radius:10px"><div style="flex:1"><b>TUITLY</b><span>${mode === 'teacher' ? 'Teacher Workspace' : 'Student Portal'}</span></div><button class="bell-btn" onclick="openNotifs()" title="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount}</span>` : ''}</button></div>
+      ${nav}
+      <div class="who"><b>${esc(prof?.name || 'User')}</b><span class="muted">${mode === 'teacher' ? 'Teacher Mode' : 'Student Mode'}</span>${sw}</div>
+    </aside>
+    <div class="mw">
+      <header class="top"><img src="icon-192.png" width="32" height="32" alt="Tuitly" style="border-radius:8px"><b>TUITLY</b><span class="grow"></span>${sw}<button class="bell-btn" onclick="openNotifs()" title="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount}</span>` : ''}</button></header>
+      <main>${html}</main>
+    </div>
+    <nav class="bottom">${mobNav}</nav>
+  </div>`;
+}
+
+function toast(m, tone = '') {
+  const e = document.createElement('div');
+  e.className = 'toast' + (tone ? ' ' + tone : '');
+  e.textContent = m;
+  document.body.appendChild(e);
+  setTimeout(() => e.remove(), 3200);
+}
+
+function ask(title, fields, okText = 'Save') {
+  return new Promise(res => {
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = `<div class="sheet"><h3>${esc(title)}</h3>${fields.map(f => f.type === 'select'
+      ? `<label>${esc(f.label)}</label><select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${v === f.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+      : f.type === 'note' ? `<p class="muted" style="margin-bottom:12px">${esc(f.label)}</p>`
+      : `<label>${esc(f.label)}</label><input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}">`).join('')}
+      <div class="row" style="margin-top:6px"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>${esc(okText)}</button></div></div>`;
+    const done = v => { m.remove(); res(v); };
+    m.onclick = e => { if (e.target === m || e.target.dataset.x !== undefined) done(null); };
+    m.querySelector('[data-ok]').onclick = () => done(Object.fromEntries([...m.querySelectorAll('[name]')].map(i => [i.name, i.value.trim()])));
+    document.body.appendChild(m);
+  });
+}
+
+function go(n, p = {}) { view = { n, ...p }; if (n !== 'chat' && ch) { sb.removeChannel(ch); ch = null; } if (n === 'batch') tab = 'members'; draw(); window.scrollTo(0, 0); }
+function setTab(t) { tab = t; draw(); }
+function setBFilter(f) { bFilter = f; draw(); }
+
+async function draw() {
+  try {
+    if (view.n === 'profile') return await profileView();
+    const R = { schedule: scheduleView, fees: feesView, explore: exploreView, chat: chatView, admin: adminView };
+    if (R[view.n]) return await R[view.n]();
+    if (view.n === 'newBatch') return newBatchView();
+    if (view.n === 'batch') return await batchView();
+    return mode === 'teacher' ? await teacherHome() : await studentHome();
+  } catch (e) { console.error(e); }
+}
+
+/* ---------- teacher dashboard ---------- */
+async function teacherHome() {
+  const [bs, rq, fs, ms, cs] = await Promise.all([
+    q(sb.from('batches').select('*').eq('teacher_id', me.id).order('created_at', { ascending: false })),
+    q(sb.from('enroll_requests').select('*,batches(name,default_fee),profiles!student_id(name)').eq('teacher_id', me.id).in('status', ['pending', 'contacted']).order('created_at')),
+    q(sb.from('fees').select('amount_due,amount_paid,discount,status').eq('teacher_id', me.id)),
+    q(sb.from('batch_members').select('batch_id,status').eq('status', 'active')),
+    q(sb.from('class_sessions').select('batch_id,status').eq('teacher_id', me.id).eq('status', 'held'))
+  ]);
+
+  const activeB = bs.filter(b => b.status !== 'archived');
+  const archivedB = bs.filter(b => b.status === 'archived');
+  const list = bFilter === 'active' ? activeB : archivedB;
+
+  const totalStudents = activeB.reduce((sum, b) => sum + (b.member_mode === 'count_only' ? (b.member_count || 0) : ms.filter(m => m.batch_id === b.id).length), 0);
+  const collected = fs.reduce((a, f) => a + (+f.amount_paid || 0), 0);
+  const due = fs.reduce((a, f) => a + Math.max(0, (+f.amount_due || 0) - (+f.discount || 0) - (+f.amount_paid || 0)), 0);
+
+  shell(`
+    <div class="page-head">
+      <div><h2>Tuitions &amp; Batches</h2><div class="page-sub">Manage single students, batches, 12-class cycles &amp; archive</div></div>
+      <button class="btn" onclick="go('newBatch')">+ New Tuition / Batch</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="lbl">Active Tuitions</div><div class="val">${activeB.length}</div><div class="sub">${archivedB.length} archived saved</div></div>
+      <div class="stat"><div class="lbl">Active Students</div><div class="val">${totalStudents}</div><div class="sub">Linked + Named + Count</div></div>
+      <div class="stat"><div class="lbl">Total Collected</div><div class="val ok">${taka(collected)}</div><div class="sub">Includes archived history</div></div>
+      <div class="stat"><div class="lbl">Total Due</div><div class="val warn">${taka(due)}</div><div class="sub">${rq.length} join request(s)</div></div>
+    </div>
+
+    ${rq.length ? `<div class="banner">
+      <div><b>${rq.length} Pending Join Request(s)</b><div class="muted">${rq.map(r => `${esc(r.profiles?.name)} → ${esc(r.batches?.name)}`).join(' · ')}</div></div>
+      <div class="badges">${rq.map(r => `
+        <button class="btn sm ghost" onclick="contactReq('${r.id}','${r.student_id}')">Chat ${esc(r.profiles?.name?.split(' ')[0])}</button>
+        <button class="btn sm" onclick="acceptReq('${r.id}',${+r.batches?.default_fee || 0})">Accept</button>
+        <button class="btn sm danger" onclick="declineReq('${r.id}')">Decline</button>
+      `).join('')}</div>
+    </div>` : ''}
+
+    <div class="tabs" style="max-width:260px">
+      <button class="${bFilter === 'active' ? 'on' : ''}" onclick="setBFilter('active')">Active (${activeB.length})</button>
+      <button class="${bFilter === 'archived' ? 'on' : ''}" onclick="setBFilter('archived')">Archived (${archivedB.length})</button>
+    </div>
+
+    <div class="grid2">
+      ${list.map(b => {
+        const cnt = b.member_mode === 'count_only' ? (b.member_count || 0) : ms.filter(m => m.batch_id === b.id).length;
+        const held = cs.filter(c => c.batch_id === b.id).length;
+        const pct = b.fee_type === 'cycle_12' ? Math.min(100, Math.round(((held % (b.classes_per_cycle || 12)) / (b.classes_per_cycle || 12)) * 100)) : 0;
+        return `<div class="bcard">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+              <div class="badges">${tag(b.type)} ${b.level ? tag(b.level) : ''} ${tag(b.visibility)} ${b.status === 'archived' ? tag('archived') : ''}</div>
+              <div style="text-align:right"><b>${taka(b.default_fee)}</b><div class="muted" style="font-size:11px">${b.fee_type === 'cycle_12' ? (b.classes_per_cycle || 12) + '-Class Cycle' : b.fee_type}</div></div>
+            </div>
+            <h3 style="margin:10px 0 4px;font-size:16px">${esc(b.name)}</h3>
+            ${(b.subject_ids || []).length ? `<div class="sub-chips">${b.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
+            <div class="muted" style="margin-top:6px">${cnt}${b.seat_limit ? '/' + b.seat_limit : ''} ${b.member_mode === 'count_only' ? '(Count-Only)' : 'students'} ${b.location ? '· ' + esc(b.location) : ''}</div>
+            ${b.fee_type === 'cycle_12' ? `<div class="prog-wrap"><div class="prog-meta"><span>12-Class Cycle</span><span>${held % (b.classes_per_cycle || 12)} / ${b.classes_per_cycle || 12} held</span></div><div class="prog-bar"><div class="prog-fill" style="width:${Math.max(6, pct)}%"></div></div></div>` : ''}
+          </div>
+          <div class="bcard-foot">
+            <button class="link" onclick="go('batch',{id:'${b.id}'})">Open Manage Panel →</button>
+            <button class="link" onclick="openBatchChat('${b.id}')">Batch Chat</button>
+          </div>
+        </div>`;
+      }).join('') || '<div class="card muted">No batches here yet. Click <b>+ New Tuition / Batch</b> to create one.</div>'}
+    </div>
+  `);
+}
+
+function newBatchView() {
+  shell(`<button class="back" onclick="go('home')">← Back to Batches</button>
+  <div class="card" style="max-width:560px">
+    <h2 style="margin-bottom:14px">New Tuition / Batch</h2>
+    <label>Batch or Student Name</label><input id="nm" placeholder="e.g., HSC-26 Physics Batch A">
+    <div class="row">
+      <div><label>Type</label><select id="ty"><option value="batch">Batch</option><option value="single">Single Student</option></select></div>
+      <div><label>Class Level</label><select id="lv"><option value="6-8">Class 6–8</option><option value="9-10">Class 9–10 (SSC)</option><option value="hsc" selected>HSC (11–12)</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Member Mode</label><select id="mm"><option value="linked_or_named">Linked / Named Members</option><option value="count_only">Count-Only (Just Number)</option></select></div>
+      <div><label>Fee System</label><select id="ft"><option value="monthly">Monthly</option><option value="cycle_12">Every 12 Held Classes</option><option value="per_class">Per Class</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Default Fee (৳)</label><input id="fe" type="number" inputmode="numeric" placeholder="2000"></div>
+      <div><label>Visibility</label><select id="vi"><option value="private">Private</option><option value="public">Public (Open Enroll)</option></select></div>
+    </div>
+    <label>Primary Subject (Bangladesh NCTB)</label>
+    <select id="sj"><option value="">Select Subject (optional)</option>${allSubs.filter(s => s.is_active).map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
+    <label>Location / Online</label><input id="lo" placeholder="e.g., Mirpur-10 / Online">
+    <button class="btn full" onclick="saveBatch()">Create Tuition / Batch</button>
+  </div>`);
+}
+
+async function saveBatch() {
+  if (!val('nm')) return toast('Enter a batch or student name', 'bad');
+  const mm = val('mm');
+  const b = await q(sb.from('batches').insert({
+    teacher_id: me.id, name: val('nm'), type: val('ty'), level: val('lv'),
+    member_mode: mm, member_count: mm === 'count_only' ? 1 : 0,
+    subject_ids: val('sj') ? [val('sj')] : [], default_fee: +val('fe') || 0, fee_type: val('ft'), visibility: val('vi'), location: val('lo') || null
+  }).select().single());
+  toast('Created ' + b.name, 'ok');
+  go('batch', { id: b.id });
+}
+
+async function batchView() {
+  const b = await q(sb.from('batches').select('*').eq('id', view.id).single());
+  const body = tab === 'members' ? await membersTab(b) : tab === 'classes' ? await classesTab(b) : await feesTab(b);
+  shell(`<button class="back" onclick="go('home')">← Back to Batches</button>
+  <div class="card">
+    <div class="page-head" style="margin-bottom:4px">
+      <div>
+        <h2>${esc(b.name)}</h2>
+        <div class="badges" style="margin-top:6px">${tag(b.type)} ${b.level ? tag(b.level) : ''} ${tag(b.visibility)} ${tag(b.fee_type)} ${b.status === 'archived' ? tag('archived') : ''}</div>
+      </div>
+      <div class="badges">
+        <button class="btn sm ghost" onclick="openBatchChat('${b.id}')">Batch Chat</button>
+        <button class="btn sm ${b.status === 'archived' ? '' : 'danger'}" onclick="toggleBatchArchive('${b.id}','${b.status}')">${b.status === 'archived' ? 'Reopen Batch' : 'Archive Batch'}</button>
+      </div>
+    </div>
+    <div class="tabs">${['members', 'classes', 'fees'].map(t => `<button class="${t === tab ? 'on' : ''}" onclick="setTab('${t}')">${t}</button>`).join('')}</div>
+    ${body}
+  </div>`);
+}
+
+async function toggleBatchArchive(id, status) {
+  const next = status === 'archived' ? 'running' : 'archived';
+  if (next === 'archived' && !await ask('Archive this batch?', [{ type: 'note', label: 'It moves to Archived. All past fee, class, and attendance records stay safe.' }], 'Archive Batch')) return;
+  await q(sb.from('batches').update({ status: next, archived_at: next === 'archived' ? new Date().toISOString() : null }).eq('id', id));
+  toast(next === 'archived' ? 'Batch archived (data preserved)' : 'Batch reopened', 'ok');
+  draw();
+}
+
+async function membersTab(b) {
+  if (b.member_mode === 'count_only') {
+    return `<div class="card" style="background:#F8FAFC">
+      <div class="row">
+        <div><b>Count-Only Mode</b><div class="muted">Expected total: <b>${taka((+b.default_fee || 0) * (+b.member_count || 0))}</b></div></div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px">
+          <button class="btn sm ghost" onclick="setCount('${b.id}',${Math.max(0, (+b.member_count || 0) - 1)})">−</button>
+          <b style="font-size:20px">${b.member_count || 0}</b>
+          <button class="btn sm ghost" onclick="setCount('${b.id}',${(+b.member_count || 0) + 1})">+</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  const ms = await q(sb.from('batch_members').select('*').eq('batch_id', b.id).eq('status', 'active').order('joined_at'));
+  return `<div class="card" style="background:#F8FAFC">
+    <label>Add Student (Offline Name or App User)</label>
+    <div class="row"><input id="mn" placeholder="Student name"><input id="mp" placeholder="Phone (optional)" inputmode="tel"></div>
+    <div class="row"><input id="mf" type="number" inputmode="numeric" placeholder="Fee (blank = ${taka(b.default_fee)})"><button class="btn" style="flex:0 0 auto;margin-bottom:10px" onclick="addMember('${b.id}')">+ Add Student</button></div>
+  </div>
+  <p class="muted" style="margin:6px 0 10px">${ms.length} active student(s). Share an invite code so offline students can link their account.</p>
+  <div class="grid2">${ms.map(m => `<div class="card" style="margin:0">
+    <div class="badges"><b>${esc(m.display_name)}</b>${tag(m.member_type)}${b.cr_user_id && m.student_id === b.cr_user_id ? tag('CR', 'cr') : ''}</div>
+    <div class="muted" style="margin-top:4px">${esc(m.phone || 'No phone')} · ${taka(m.fee_amount ?? b.default_fee)}${m.member_type === 'named' ? ` · Code: <code>${esc(m.invite_code)}</code>` : ''}</div>
+    <div style="margin-top:8px">
+      ${m.student_id ? `<button class="link" onclick="setCR('${b.id}','${b.cr_user_id === m.student_id ? '' : m.student_id}')">${b.cr_user_id === m.student_id ? 'Remove CR' : 'Make CR'}</button>` : ''}
+      <button class="link" style="color:var(--bad)" onclick="leaveMember('${m.id}')">Archive</button>
+    </div>
+  </div>`).join('')}</div>`;
+}
+async function setCount(bid, c) { await q(sb.from('batches').update({ member_count: c }).eq('id', bid)); draw(); }
+async function setCR(bid, uid) { await q(sb.from('batches').update({ cr_user_id: uid || null }).eq('id', bid)); toast(uid ? 'CR assigned' : 'CR removed', 'ok'); draw(); }
+async function addMember(bid) {
+  if (!val('mn')) return toast('Enter the student name', 'bad');
+  await q(sb.from('batch_members').insert({ batch_id: bid, member_type: 'named', display_name: val('mn'), phone: val('mp') || null, fee_amount: val('mf') === '' ? null : +val('mf') }));
+  toast('Student added!', 'ok'); draw();
+}
+async function leaveMember(id) {
+  if (!await ask('Archive this student?', [{ type: 'note', label: 'Their fee and class history stays saved.' }], 'Archive')) return;
+  await q(sb.from('batch_members').update({ status: 'archived', left_at: new Date().toISOString() }).eq('id', id));
+  toast('Student archived'); draw();
+}
+
+async function classesTab(b) {
+  const [sc, ss, subs] = await Promise.all([
+    q(sb.from('schedules').select('*,subjects(name_en)').eq('batch_id', b.id).eq('is_active', true)),
+    q(sb.from('class_sessions').select('*,subjects(name_en)').eq('batch_id', b.id).gte('session_date', addDays(-7)).order('session_date').order('start_time').limit(40)),
+    q(sb.from('subjects').select('id,name_en,name_bn,level').eq('is_active', true).order('level').order('sort_order'))
+  ]);
+  return `<div class="card" style="background:#F8FAFC">
+    <label>Weekly Routine</label>
+    <div class="days">${DAYS.map((d, i) => `<label><input type="checkbox" name="dw" value="${i}">${d}</label>`).join('')}</div>
+    <select id="rj"><option value="">Subject (optional)</option>${subs.map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
+    <div class="row"><div><label>Start Time</label><input id="rs" type="time"></div><div><label>End Time</label><input id="re" type="time"></div></div>
+    <input id="rp" placeholder="Place (home address, room, or online link)" value="${esc(b.location || '')}">
+    <button class="btn full" onclick="addRoutine('${b.id}')">Save Routine &amp; Create Next 30 Days</button>
+  </div>
+  ${sc.map(s => `<div class="muted" style="margin:6px 0"><b>Routine:</b> ${s.days_of_week.map(d => DAYS[d]).join(', ')} · ${hmRange(s.start_time, s.end_time)} · ${esc(s.subjects?.name_en || '')} ${esc(s.place || '')}</div>`).join('')}
+  <h3>Upcoming &amp; Recent Classes</h3>
+  <div class="grid2">${ss.map(s => `<div class="card" style="margin:0">
+    <div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}${s.is_makeup ? tag('makeup') : ''}</div>
+    <div style="font-weight:700;font-size:13.5px;color:var(--g);margin-top:4px">${hmRange(s.start_time, s.end_time)}</div>
+    <div class="muted">${esc(s.subjects?.name_en || 'General')} ${s.place ? '· ' + esc(s.place) : ''}</div>
+    <div style="margin-top:8px">
+      ${s.status === 'scheduled' ? `<button class="btn sm" onclick="markHeld('${s.id}')">Mark Held</button> <button class="btn sm gold" onclick="markMissed('${s.id}')">Missed / Makeup</button>` : ''}
+      ${b.member_mode !== 'count_only' ? `<button class="btn sm ghost" onclick="openAttendance('${s.id}','${b.id}')">Attendance</button>` : ''}
+    </div>
+  </div>`).join('') || '<p class="muted">No classes yet. Save a routine above.</p>'}</div>`;
+}
+async function addRoutine(bid) {
+  const days = [...document.querySelectorAll('input[name=dw]:checked')].map(x => +x.value);
+  if (!days.length || !val('rs')) return toast('Pick days and start time', 'bad');
+  const s = await q(sb.from('schedules').insert({ batch_id: bid, teacher_id: me.id, days_of_week: days, subject_id: val('rj') || null, start_time: val('rs'), end_time: val('re') || null, place: val('rp') || null }).select().single());
+  const n = await q(sb.rpc('generate_sessions', { p_schedule: s.id, p_from: today(), p_to: addDays(30) }));
+  toast(n + ' classes generated for next 30 days!', 'ok'); draw();
+}
+async function markHeld(id) { await q(sb.from('class_sessions').update({ status: 'held' }).eq('id', id)); toast('Marked Held', 'ok'); draw(); }
+async function markMissed(id) {
+  const r = await ask('Missed Class Policy', [
+    { name: 'p', type: 'select', label: 'What happens to this class?', options: [['makeup', 'Makeup on another date'], ['skip', 'Skip (no makeup)'], ['extend', 'Extend 1 class at end']] },
+    { name: 'd', type: 'date', label: 'Makeup Date (for Makeup)', value: addDays(1) },
+    { name: 't', type: 'time', label: 'Makeup Time (optional)', value: '' },
+    { name: 'rs', label: 'Reason (optional)', placeholder: 'e.g., Heavy rain' }
+  ], 'Save & Notify');
+  if (!r) return;
+  if (r.p === 'makeup' && !r.d) return toast('Pick a makeup date', 'bad');
+  await q(sb.rpc('mark_session_missed', { p_session: id, p_policy: r.p, p_reason: r.rs || null, p_date: r.p === 'makeup' ? r.d : null, p_start: r.t || null }));
+  toast('Class updated & students notified!', 'ok'); draw();
+}
+async function openAttendance(sid, bid) {
+  const [ms, att] = await Promise.all([
+    q(sb.from('batch_members').select('id,display_name').eq('batch_id', bid).eq('status', 'active')),
+    q(sb.from('attendance').select('member_id,status').eq('session_id', sid))
+  ]);
+  const map = Object.fromEntries(att.map(a => [a.member_id, a.status]));
+  const r = await ask('Class Attendance', ms.map(m => ({
+    name: m.id, type: 'select', label: m.display_name, value: map[m.id] || 'present',
+    options: [['present', 'Present'], ['absent', 'Absent'], ['late', 'Late']]
+  })), 'Save Attendance');
+  if (!r) return;
+  await q(sb.from('attendance').upsert(ms.map(m => ({ session_id: sid, member_id: m.id, status: r[m.id] || 'present' })), { onConflict: 'session_id,member_id' }));
+  toast('Attendance saved!', 'ok');
+}
+
+async function feesTab(b) {
+  const fs = await q(sb.from('fees').select('*,batch_members(display_name,phone)').eq('batch_id', b.id).order('created_at', { ascending: false }).limit(60));
+  const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
+  const paid = fs.reduce((a, f) => a + +f.amount_paid, 0), due = fs.reduce((a, f) => a + rem(f), 0);
+  const period = today().slice(0, 7);
+  return `<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><div class="lbl">Collected</div><div class="val ok">${taka(paid)}</div></div><div class="stat"><div class="lbl">Remaining Due</div><div class="val warn">${taka(due)}</div></div></div>
+  ${b.fee_type === 'cycle_12' ? '<p class="muted">Fees auto-generate when every 12th class is marked Held.</p>' : `<button class="btn" onclick="genFees('${b.id}','${period}')">+ Generate Fees for ${period}</button>`}
+  <h3>Fee Records</h3>
+  <div class="grid2">${fs.map(f => {
+    const name = f.batch_members?.display_name || 'Whole Batch (Count-Only)';
+    const link = f.status !== 'paid' && wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(rem(f))} baki ache. - ${prof.name || 'Teacher'}`);
+    return `<div class="card" style="margin:0">
+      <div class="badges"><b>${esc(name)}</b>${tag(f.status)}</div>
+      <div class="muted" style="margin-top:4px">${esc(f.billing_period)}: <b>${taka(f.amount_paid)}</b> paid of <b>${taka(+f.amount_due - +f.discount)}</b></div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        ${f.status !== 'paid' ? `<button class="btn sm" onclick="receive('${f.id}',${rem(f)})">Record Payment</button>` : ''}
+        ${link ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(link)}">WhatsApp Reminder</a>` : ''}
+      </div>
+    </div>`;
+  }).join('') || '<p class="muted">No fee records yet.</p>'}</div>`;
+}
+async function genFees(bid, period) {
+  const n = await q(sb.rpc('generate_fees', { p_batch: bid, p_period: period }));
+  toast(n ? n + ' fee records created' : 'Fees for this month already exist', 'ok'); draw();
+}
+async function receive(feeId, remaining) {
+  const r = await ask('Record Fee Payment', [
+    { name: 'a', type: 'number', label: 'Amount Received (৳)', value: remaining },
+    { name: 'm', type: 'select', label: 'Payment Method', options: [['cash', 'Cash'], ['bkash', 'bKash'], ['nagad', 'Nagad'], ['bank', 'Bank']] },
+    { name: 'tx', label: 'TrxID / Note (optional)', placeholder: 'e.g., BKS928371' }
+  ], 'Confirm Payment');
+  if (!r || !(+r.a > 0)) return;
+  await q(sb.from('fee_payments').insert({ fee_id: feeId, amount: +r.a, method: r.m, trx_id: r.tx || null }));
+  toast('Payment recorded!', 'ok'); draw();
+}
+
+/* ---------- student, schedule, fees, explore, chat, admin ---------- */
+async function studentHome() {
+  const ms = await q(sb.from('batch_members').select('id,batches(id,name,location,profiles!teacher_id(name))').eq('student_id', me.id).eq('status', 'active'));
+  const bids = ms.map(m => m.batches?.id).filter(Boolean), mids = ms.map(m => m.id);
+  const [ss, fs, ns] = await Promise.all([
+    q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').in('batch_id', bids.length ? bids : NONE).gte('session_date', today()).lte('session_date', addDays(14)).neq('status', 'cancelled').order('session_date').order('start_time')),
+    q(sb.from('fees').select('*,batches(name)').in('member_id', mids.length ? mids : NONE).order('created_at', { ascending: false }).limit(12)),
+    q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(8))
+  ]);
+  const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
+  shell(`
+    <div class="page-head"><div><h2>My Classes &amp; Schedule</h2><div class="page-sub">Upcoming classes, tuition fees &amp; teacher updates</div></div></div>
+    <div class="card"><label>Have an Invite Code from your teacher?</label>
+      <div class="row"><input id="ic" placeholder="Enter 8-char code" style="margin:0"><button class="btn" style="flex:0 0 110px" onclick="joinCode()">Join Batch</button></div>
+    </div>
+    <h3>My Batches</h3>
+    <div class="grid2">${ms.map(m => `<div class="card" style="margin:0"><b>${esc(m.batches?.name)}</b><div class="muted">Teacher: ${esc(m.batches?.profiles?.name || '')} ${m.batches?.location ? '· ' + esc(m.batches?.location) : ''}</div></div>`).join('') || '<p class="muted">Not in any batch yet. Use an invite code or Explore teachers.</p>'}</div>
+    <h3>Upcoming Classes (Next 14 Days)</h3>
+    <div class="grid2">${ss.map(s => `<div class="card" style="margin:0"><div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}</div><div style="font-weight:700;color:var(--g);font-size:13.5px;margin-top:4px">${hmRange(s.start_time, s.end_time)}</div><div class="muted">${esc(s.batches?.name)} · ${esc(s.subjects?.name_en || '')}</div></div>`).join('') || '<p class="muted">No upcoming classes.</p>'}</div>
+    <h3>My Fees</h3>
+    <div class="grid2">${fs.map(f => `<div class="card" style="margin:0"><div class="badges"><b>${esc(f.batches?.name)}</b>${tag(f.status)}</div><div class="muted" style="margin-top:4px">${esc(f.billing_period)}: <b>${taka(rem(f))}</b> due</div></div>`).join('') || '<p class="muted">No fee records yet.</p>'}</div>
+    ${ns.length ? `<h3>Notifications</h3><div class="grid2">${ns.map(n => `<div class="card" style="margin:0"><b>${esc(n.title)}</b><div class="muted">${esc(n.body)}</div></div>`).join('')}</div>` : ''}
+  `);
+}
+async function joinCode() { if (!val('ic')) return; await q(sb.rpc('redeem_invite', { p_code: val('ic') })); toast('Joined batch!', 'ok'); draw(); }
+
+async function scheduleView() {
+  const ss = await q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).gte('session_date', addDays(-3)).lte('session_date', addDays(14)).order('session_date').order('start_time'));
+  shell(`<div class="page-head"><div><h2>Schedule &amp; Makeup</h2><div class="page-sub">All batches for the next 14 days</div></div></div>
+  <div class="grid2">${ss.map(s => `<div class="card" style="margin:0">
+    <div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}${s.is_makeup ? tag('makeup') : ''}</div>
+    <div style="font-weight:700;color:var(--g);font-size:13.5px;margin-top:4px">${hmRange(s.start_time, s.end_time)}</div>
+    <div class="muted">${esc(s.batches?.name)} · ${esc(s.subjects?.name_en || 'General')} ${s.place ? '· ' + esc(s.place) : ''}</div>
+    ${s.status === 'scheduled' ? `<div style="margin-top:8px"><button class="btn sm" onclick="markHeld('${s.id}')">Mark Held</button> <button class="btn sm gold" onclick="markMissed('${s.id}')">Missed / Makeup</button></div>` : ''}
+  </div>`).join('') || '<div class="card muted">No scheduled classes yet.</div>'}</div>`);
+}
+
+async function feesView() {
+  const fs = await q(sb.from('fees').select('*,batches(name),batch_members(display_name,phone)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(100));
+  const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
+  const open = fs.filter(f => f.status !== 'paid');
+  shell(`<div class="page-head"><div><h2>Fee Ledger &amp; Total Income</h2><div class="page-sub">Real-time collection summary &amp; WhatsApp due reminders</div></div></div>
+  <div class="stats" style="grid-template-columns:1fr 1fr">
+    <div class="stat"><div class="lbl">Total Collected</div><div class="val ok">${taka(fs.reduce((a, f) => a + +f.amount_paid, 0))}</div></div>
+    <div class="stat"><div class="lbl">Total Due (${open.length} unpaid)</div><div class="val bad">${taka(open.reduce((a, f) => a + rem(f), 0))}</div></div>
+  </div>
+  <h3>Unpaid &amp; Partial</h3>
+  <div class="grid2">${open.map(f => {
+    const r = rem(f), name = f.batch_members?.display_name || 'Whole Batch';
+    const link = wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(r)} baki ache. - ${prof.name || 'Teacher'}`);
+    return `<div class="card" style="margin:0"><div class="badges"><b>${esc(name)}</b>${tag(f.status)}</div>
+      <div class="muted" style="margin-top:4px">${esc(f.batches?.name)} · ${esc(f.billing_period)} · <b>${taka(r)}</b> due</div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="receive('${f.id}',${r})">Record Payment</button>${link ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(link)}">WhatsApp</a>` : ''}</div></div>`;
+  }).join('') || '<div class="card muted">All fees are paid!</div>'}</div>`);
+}
+
+async function contactReq(id, sid) { await q(sb.from('enroll_requests').update({ status: 'contacted' }).eq('id', id)); openChat(sid); }
+async function acceptReq(id, fee) {
+  const r = await ask('Accept Join Request', [{ name: 'f', type: 'number', label: 'Agreed Monthly/Cycle Fee (৳)', value: fee }], 'Accept & Add');
+  if (!r) return;
+  await q(sb.rpc('accept_enroll_request', { p_request: id, p_fee: +r.f || null }));
+  toast('Student added to batch!', 'ok'); draw();
+}
+async function declineReq(id) {
+  if (!await ask('Decline Request?', [{ type: 'note', label: 'The student will not be added.' }], 'Decline')) return;
+  await q(sb.from('enroll_requests').update({ status: 'rejected' }).eq('id', id)); draw();
+}
+async function openChat(other) { const room = await q(sb.rpc('open_direct_chat', { other })); go('chat', { room }); }
+async function openBatchChat(bid) {
+  const rm = await q(sb.from('chat_rooms').select('id').eq('batch_id', bid).maybeSingle());
+  if (!rm) return toast('Chat room not ready', 'bad');
+  go('chat', { room: rm.id });
+}
+
+async function exploreView() {
+  const [ts, bs, fl, rq] = await Promise.all([
+    q(sb.from('teacher_profiles').select('*,profiles(name,area)').neq('user_id', me.id).order('follower_count', { ascending: false }).limit(30)),
+    q(sb.from('batches').select('*,profiles!teacher_id(name)').eq('visibility', 'public').neq('status', 'archived').neq('teacher_id', me.id).order('created_at', { ascending: false }).limit(30)),
+    q(sb.from('follows').select('teacher_id').eq('student_id', me.id)),
+    q(sb.from('enroll_requests').select('batch_id,status').eq('student_id', me.id))
+  ]);
+  const fol = new Set(fl.map(x => x.teacher_id)), req = Object.fromEntries(rq.map(x => [x.batch_id, x.status]));
+  shell(`<div class="page-head"><div><h2>Find Teachers &amp; Open Batches</h2><div class="page-sub">Follow teachers or send a join request to public batches</div></div></div>
+  <h3>Open Batches</h3>
+  <div class="grid2">${bs.map(b => `<div class="card" style="margin:0"><div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}</div>
+    <div class="muted" style="margin-top:4px">${esc(b.profiles?.name)} · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· ' + esc(b.location) : ''}</div>
+    <div style="margin-top:8px">${req[b.id] ? tag(req[b.id]) : `<button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}')">Request to Join</button>`}</div></div>`).join('') || '<p class="muted">No open batches yet.</p>'}</div>
+  <h3>Teachers</h3>
+  <div class="grid2">${ts.map(t => `<div class="card" style="margin:0"><div class="badges"><b>${esc(t.profiles?.name)}</b>${t.is_verified ? tag('verified') : ''}</div>
+    <div class="muted" style="margin-top:4px">${esc(t.profiles?.area || '')} · ${t.follower_count} followers ${t.qualification ? '· ' + esc(t.qualification) : ''}</div>
+    <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm ${fol.has(t.user_id) ? 'ghost' : ''}" onclick="follow('${t.user_id}',${fol.has(t.user_id)})">${fol.has(t.user_id) ? 'Following' : '+ Follow'}</button>
+    <button class="btn sm ghost" onclick="openChat('${t.user_id}')">Message</button><button class="link" onclick="reportIt('teacher','${t.user_id}')">Report</button></div></div>`).join('') || '<p class="muted">No teachers yet.</p>'}</div>`);
+}
+async function requestJoin(bid, tid) {
+  const r = await ask('Request to Join Batch', [{ name: 'm', label: 'Message to teacher (Class, School/College, preferred time)' }], 'Send Request');
+  if (!r) return;
+  await q(sb.from('enroll_requests').insert({ batch_id: bid, teacher_id: tid, student_id: me.id, message: r.m || null }));
+  toast('Request sent!', 'ok'); draw();
+}
+async function follow(tid, on) { await q(on ? sb.from('follows').delete().eq('teacher_id', tid).eq('student_id', me.id) : sb.from('follows').insert({ teacher_id: tid, student_id: me.id })); draw(); }
+async function reportIt(type, id) {
+  const r = await ask('Report ' + type, [{ name: 'r', label: 'What is wrong?' }], 'Submit Report');
+  if (!r || !r.r) return;
+  await q(sb.from('reports').insert({ target_type: type, target_id: id, reason: r.r })); toast('Report submitted', 'ok');
+}
+
+async function chatView() {
+  if (!view.room) {
+    const rs = await q(sb.from('chat_rooms').select('*,batches(name)'));
+    const other = r => r.user_a === me.id ? r.user_b : r.user_a, ids = rs.filter(r => r.type === 'direct').map(other);
+    const nm = Object.fromEntries((ids.length ? await q(sb.from('profiles').select('id,name').in('id', ids)) : []).map(p => [p.id, p.name]));
+    return shell(`<div class="page-head"><div><h2>Chat &amp; Notes</h2><div class="page-sub">Batch group chats, 1-to-1 negotiation &amp; private PDF/notes</div></div></div>
+      <div class="grid2">${rs.map(r => `<div class="card" style="margin:0;cursor:pointer" onclick="go('chat',{room:'${r.id}'})"><b>${esc(r.type === 'batch' ? (r.batches?.name || 'Batch') + ' (Group)' : nm[other(r)] || 'Direct Chat')}</b><div class="muted">${esc(r.type.toUpperCase())} conversation →</div></div>`).join('') || '<div class="card muted">No chats yet.</div>'}</div>`);
+  }
+  const id = view.room;
+  const rm = await q(sb.from('chat_rooms').select('*,batches(id,name,teacher_id,cr_user_id)').eq('id', id).single());
+  const title = rm.type === 'batch' ? rm.batches?.name : (await q(sb.from('profiles').select('name').eq('id', rm.user_a === me.id ? rm.user_b : rm.user_a).single())).name;
+  const canPin = rm.type === 'batch' && (rm.batches?.teacher_id === me.id || rm.batches?.cr_user_id === me.id);
+  const anns = rm.batch_id ? await q(sb.from('announcements').select('*').eq('batch_id', rm.batch_id).order('created_at', { ascending: false }).limit(2)) : [];
+
+  shell(`<button class="back" onclick="go('chat')">← All Chats</button>
+    <div class="page-head" style="margin-bottom:10px">
+      <div><h2>${esc(title)}</h2><div class="page-sub">Private Supabase Storage (PDF / Image / Notes up to 20 MB)</div></div>
+      ${canPin ? `<button class="btn sm gold" onclick="postAnnouncement('${rm.batch_id}','${rm.batches.teacher_id}')">+ Pin Notice</button>` : ''}
+    </div>
+    ${anns.length ? `<div class="banner-pin">${anns.map(a => `<div><b>[${esc(a.type.replace('_', ' ').toUpperCase())}] ${esc(a.title)}:</b> ${esc(a.body || '')}</div>`).join('')}</div>` : ''}
+    <div id="msgs" class="msgs"></div>
+    <div class="composer">
+      <input type="file" id="cf" hidden onchange="pickFile('${id}')">
+      <button class="plus" onclick="document.getElementById('cf').click()" title="Attach PDF/Image">+</button>
+      <input id="mt" placeholder="Write message or note..." style="margin:0" onkeydown="if(event.key==='Enter')sendMsg('${id}')">
+      <button class="btn" onclick="sendMsg('${id}')">Send</button>
+    </div>`);
+  await loadMsgs(id);
+  if (ch) sb.removeChannel(ch);
+  ch = sb.channel('room-' + id).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'room_id=eq.' + id }, () => loadMsgs(id)).subscribe();
+}
+async function postAnnouncement(bid, tid) {
+  const r = await ask('Pin Batch Notice (Auto-Notifies All)', [
+    { name: 'ty', type: 'select', label: 'Notice Type', options: [['time_change', 'Time Change'], ['place_change', 'Place Change'], ['holiday', 'Holiday / Off'], ['general', 'General']] },
+    { name: 'ti', label: 'Title', placeholder: 'e.g., Tomorrow class at 5:00 PM' },
+    { name: 'bo', label: 'Details' }
+  ], 'Pin & Notify');
+  if (!r || !r.ti) return;
+  await q(sb.from('announcements').insert({ batch_id: bid, teacher_id: tid, type: r.ty, title: r.ti, body: r.bo || '', is_pinned: true }));
+  toast('Pinned & notified batch!', 'ok'); draw();
+}
+async function loadMsgs(id) {
+  const ms = await q(sb.from('messages').select('*,profiles(name)').eq('room_id', id).order('id').limit(150));
+  const el = document.getElementById('msgs'); if (!el || view.room !== id) return;
+  el.innerHTML = ms.map(m => `<div class="msg ${m.sender_id === me.id ? 'me' : ''}"><small>${esc(m.profiles?.name || '')}</small>${m.file_url
+    ? `<button class="link" onclick="openFile('${esc(m.file_url)}')">${m.msg_type === 'image' ? 'Photo' : m.msg_type === 'pdf' ? 'PDF' : 'File'}: ${esc(m.file_name)}</button>` : esc(m.body)}</div>`).join('') || '<p class="muted">No messages yet. Say hello!</p>';
+  el.lastElementChild?.scrollIntoView();
+}
+async function sendMsg(id) { const el = document.getElementById('mt'), body = el.value.trim(); if (!body) return; el.value = ''; await q(sb.from('messages').insert({ room_id: id, body })); loadMsgs(id); }
+async function pickFile(id) {
+  const f = document.getElementById('cf').files[0]; if (!f) return;
+  if (f.size > 20 * 1048576) return toast('Max file size is 20 MB', 'bad');
+  const path = `${id}/${Date.now()}_${f.name.replace(/[^\w.-]/g, '_')}`;
+  const up = await sb.storage.from('chat-files').upload(path, f);
+  if (up.error) return toast(up.error.message, 'bad');
+  await q(sb.from('messages').insert({ room_id: id, msg_type: f.type.startsWith('image/') ? 'image' : f.type === 'application/pdf' ? 'pdf' : 'file', file_url: path, file_name: f.name, file_size: f.size }));
+  toast('File uploaded!', 'ok'); loadMsgs(id);
+}
+async function openFile(path) {
+  const { data, error } = await sb.storage.from('chat-files').createSignedUrl(path, 3600);
+  if (error) return toast(error.message, 'bad');
+  window.open(data.signedUrl, '_blank');
+}
+
+async function profileView() {
+  const c = await q(sb.from('profile_contacts').select('*').eq('user_id', me.id).maybeSingle());
+  const other = mode === 'teacher' ? 'student' : 'teacher';
+  shell(`<div class="card" style="max-width:540px">
+    <h2 style="margin-bottom:12px">Profile &amp; Privacy</h2>
+    <label>Full Name</label><input id="pn" value="${esc(prof.name)}">
+    <label>Area / Location</label><input id="pa" value="${esc(prof.area || '')}" placeholder="e.g., Mirpur, Dhaka">
+    <div class="row">
+      <div><label>Phone (Private)</label><input id="pp" value="${esc(c?.phone || '')}" inputmode="tel"></div>
+      <div><label>WhatsApp</label><input id="pq" value="${esc(c?.whatsapp || '')}" inputmode="tel"></div>
+    </div>
+    <button class="btn full" onclick="saveProfile()">Save Profile</button>
+    ${tp && sp ? '' : `<button class="btn ghost full" style="margin-top:8px" onclick="chooseRole('${other}',true)">Also Enable ${other.toUpperCase()} Mode</button>`}
+    <button class="btn danger full" style="margin-top:8px" onclick="signOut()">Sign Out</button>
+  </div>`);
+}
+async function saveProfile() {
+  prof.name = val('pn'); prof.area = val('pa');
+  await q(sb.from('profiles').update({ name: prof.name, area: prof.area || null }).eq('id', me.id));
+  await q(sb.from('profile_contacts').update({ phone: val('pp') || null, whatsapp: val('pq') || null }).eq('user_id', me.id));
+  toast('Profile saved!', 'ok');
+}
+
+async function adminView() {
+  if (!prof.is_developer) return go('home');
+  const [us, rp, ps] = await Promise.all([
+    q(sb.from('profiles').select('id,name,roles,status,teacher_profiles(is_verified)').order('created_at', { ascending: false }).limit(60)),
+    q(sb.from('reports').select('*').eq('status', 'open').order('created_at')),
+    q(sb.from('platform_settings').select('*').eq('id', 1).single())
+  ]);
+  shell(`<div class="page-head"><div><h2>Developer Super-Admin</h2><div class="page-sub">Users, teacher verification, reports &amp; future commission control</div></div></div>
+  <div class="card" style="max-width:560px">
+    <h3 style="margin-top:0">Future Teacher Commission (Currently ${ps.commission_enabled ? 'ON' : 'OFF'})</h3>
+    <div class="row">
+      <div><label>Commission Enabled</label><select id="ac_en"><option value="false" ${!ps.commission_enabled ? 'selected' : ''}>OFF (100% Free)</option><option value="true" ${ps.commission_enabled ? 'selected' : ''}>ON</option></select></div>
+      <div><label>Commission %</label><input id="ac_pc" type="number" value="${ps.commission_percent}"></div>
+    </div>
+    <button class="btn sm" onclick="saveSettings()">Save Settings</button>
+  </div>
+  <h3>Users (${us.length})</h3>
+  <div class="grid2">${us.map(u => {
+    const t = [].concat(u.teacher_profiles || [])[0], on = u.status === 'active';
+    return `<div class="card" style="margin:0"><div class="badges"><b>${esc(u.name)}</b>${tag(u.status)}${t?.is_verified ? tag('verified') : ''}</div>
+      <div class="muted" style="margin-top:4px">${esc(u.roles.join(', '))}</div>
+      <div style="margin-top:8px"><button class="link" onclick="setUserStatus('${u.id}','${on ? 'suspended' : 'active'}')">${on ? 'Suspend' : 'Activate'}</button>
+      ${t ? `<button class="link" onclick="setVerified('${u.id}',${!t.is_verified})">${t.is_verified ? 'Remove Badge' : 'Verify Teacher'}</button>` : ''}</div></div>`;
+  }).join('')}</div>
+  <h3>NCTB Subject Manager (${allSubs.length} subjects)</h3>
+  <div class="card">
+    <div class="page-head" style="margin-bottom:10px">
+      <div class="badges">${['all', '6-8', '9-10', 'hsc'].map(lv => `<button class="btn sm ${subLvl === lv ? '' : 'ghost'}" onclick="setSubLvl('${lv}')">${lv.toUpperCase()}</button>`).join('')}</div>
+      <button class="btn sm" onclick="addSubjectAdmin()">+ Add Subject</button>
+    </div>
+    <div class="grid2" style="max-height:300px;overflow-y:auto">${(subLvl === 'all' ? allSubs : allSubs.filter(s => s.level === subLvl)).map(s => `<div class="card" style="margin:0;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div><b style="font-size:13px">${esc(s.name_en)}</b> <span class="muted">${esc(s.name_bn || '')}</span><div class="muted" style="font-size:11px">${esc(s.level.toUpperCase())} · ${esc(s.group_name)}</div></div>
+      <button class="btn sm ${s.is_active ? 'ghost' : 'danger'}" onclick="toggleSub('${s.id}',${!s.is_active})">${s.is_active ? 'Active' : 'Hidden'}</button>
+    </div>`).join('')}</div>
+  </div>
+  <h3>Open Reports (${rp.length})</h3>
+  <div class="grid2">${rp.map(r => `<div class="card" style="margin:0"><b>${esc(r.target_type)}</b><div class="muted">${esc(r.reason)}</div><button class="link" onclick="resolveReport('${r.id}')">Mark Resolved</button></div>`).join('') || '<p class="muted">No open reports.</p>'}</div>`);
+}
+function setSubLvl(l) { subLvl = l; draw(); }
+async function toggleSub(id, active) { await q(sb.from('subjects').update({ is_active: active }).eq('id', id)); await refreshMeta(); draw(); }
+async function addSubjectAdmin() {
+  const r = await ask('Add NCTB Subject', [
+    { name: 'en', label: 'Subject Name (English)' },
+    { name: 'bn', label: 'Subject Name (Bangla, optional)' },
+    { name: 'lv', type: 'select', label: 'Level', options: [['6-8', 'Class 6-8'], ['9-10', 'SSC (9-10)'], ['hsc', 'HSC (11-12)']] },
+    { name: 'gr', type: 'select', label: 'Group', options: [['common', 'Common'], ['science', 'Science'], ['humanities', 'Humanities'], ['business', 'Business'], ['optional', 'Optional']] }
+  ], 'Add Subject');
+  if (!r || !r.en) return;
+  await q(sb.from('subjects').insert({ code: 'CUST_' + Date.now(), name_en: r.en, name_bn: r.bn || null, level: r.lv, group_name: r.gr, is_active: true }));
+  await refreshMeta(); toast('Subject added!', 'ok'); draw();
+}
+async function saveSettings() {
+  await q(sb.from('platform_settings').update({ commission_enabled: val('ac_en') === 'true', commission_percent: +val('ac_pc') || 0 }).eq('id', 1));
+  toast('Platform settings saved!', 'ok'); draw();
+}
+async function setUserStatus(id, status) { await q(sb.from('profiles').update({ status }).eq('id', id)); draw(); }
+async function setVerified(id, v) { await q(sb.from('teacher_profiles').update({ is_verified: v }).eq('user_id', id)); draw(); }
+async function resolveReport(id) { await q(sb.from('reports').update({ status: 'resolved' }).eq('id', id)); draw(); }
+
+Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin });
+
+sb.auth.onAuthStateChange((ev, s) => {
+  if (ev === 'SIGNED_OUT') setTimeout(boot, 0);
+  else if (ev === 'SIGNED_IN' && s?.user.id !== me?.id) setTimeout(boot, 0);
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+boot();
