@@ -11,6 +11,7 @@ import { isSoundMuted, showHeadsUpBanner, openProNotifCenter, navigateFromNotif 
 import { markRoomSeen, linkifyEscaped, copyChatText, scrollToMsg, openImageLightbox, TEACHER_QUICK_REPLIES, renderProChatInbox } from './js/chat-pro.js';
 import { calcProfileCompletion, renderProfileProgress, renderFeeProgressBar, renderFeeLedgerList, buildDueSummaryText, greetingLine, renderScheduleGrouped } from './js/ui-pro.js';
 import { pushChatHead, setChatHeadVisibility, clearChatHeadForRoom } from './js/chat-head.js';
+import { nativeHaptic, syncNativeStatusBar, initNativeBackButton, nativeShare, scheduleTodayClassAlarms, initNativeFcm, maybeEnforceBiometricLock, toggleBiometricPref, renderBiometricProfileCard, initNativeAppLinks, checkNativeApkUpdate } from './js/native-bridge.js';
 
 const $app = document.getElementById('app');
 
@@ -53,6 +54,20 @@ async function boot() {
   if (flagOn('quick_fab_refresh')) initPullToRefresh(() => draw());
   if (flagOn('onboarding_pwa')) setTimeout(() => maybeShowOnboarding(true), 450);
   startNotifStream();
+  syncNativeStatusBar(document.documentElement.dataset.theme === 'dark', flagOn('native_haptics'));
+  initNativeBackButton({ getView: () => view, go, isEnabled: () => flagOn('native_back_nav') });
+  initNativeFcm(sb, me, data => navigateFromNotif({ type: data?.type, ref_id: data?.ref_id }, go, mode));
+  await maybeEnforceBiometricLock(flagOn('native_biometric_lock'));
+  checkNativeApkUpdate(appFlags, flagOn('native_apk_updater'));
+  initNativeAppLinks(params => {
+    const tId = params.get('teacher'), op = params.get('open'), oid = params.get('id'), gt = params.get('guardian');
+    if (gt) { renderGuardianPortal($app, sb, gt); return; }
+    if (tId) { go('teacherProfile', { id: tId }); return; }
+    if (op === 'chat' && oid) { go('chat', { room: oid }); return; }
+    if (op === 'batch' && oid) { go(mode === 'teacher' ? 'batch' : 'home', mode === 'teacher' ? { id: oid } : {}); return; }
+    if (op === 'fees') { go(mode === 'teacher' ? 'fees' : 'home'); return; }
+    if (op === 'schedule') { go(mode === 'teacher' ? 'schedule' : 'home'); return; }
+  });
   const spParams = new URLSearchParams(location.search);
   const urlTid = spParams.get('teacher');
   const openType = spParams.get('open');
@@ -389,6 +404,7 @@ async function teacherHome() {
   const bqLow = batchQ.trim().toLowerCase();
   const list = (bFilter === 'active' ? activeB : archivedB).filter(b => !bqLow || (b.name || '').toLowerCase().includes(bqLow) || (b.location || '').toLowerCase().includes(bqLow) || (b.subject_ids || []).some(sid => (subName(sid) || '').toLowerCase().includes(bqLow)));
   const gLine = greetingLine(prof?.name);
+  scheduleTodayClassAlarms(tdCls, flagOn('native_local_alarms'));
 
   const totalStudents = activeB.reduce((sum, b) => sum + (b.member_mode === 'count_only' ? (b.member_count || 0) : ms.filter(m => m.batch_id === b.id).length), 0);
   const collected = fs.reduce((a, f) => a + (+f.amount_paid || 0), 0);
@@ -1119,7 +1135,7 @@ async function classesTab(b) {
       : '<span class="muted">— no class</span>'}</div></div>`).join('')}
   </div>
 
-  ${canAct ? `<details class="card" style="background:var(--bg)"><summary style="cursor:pointer;font-weight:700;color:var(--g)">＋ Add / Change Weekly Routine</summary>
+  ${canAct ? `<details ${sc.length === 0 ? 'open' : ''} class="card" style="background:var(--bg);${sc.length === 0 ? 'border:1.5px solid var(--g)' : ''}"><summary style="cursor:pointer;font-weight:700;color:var(--g)">＋ Add / Change Weekly Routine</summary>
     <div class="loc-head" style="margin-top:10px">
       <label style="margin:0">Pick days, then set each day's own time</label>
       <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">+ Add Specific Date Class</button>${flagOn('attendance_register') && b.member_mode !== 'count_only' ? ` <button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
@@ -1180,7 +1196,7 @@ function renderDayTimeRows() {
     const sEl = document.getElementById('rs_' + d), eEl = document.getElementById('re_' + d);
     prev[d] = { s: sEl ? sEl.value : '16:30', e: eEl ? eEl.value : '18:00' };
   });
-  box.innerHTML = checked.map(d => `<div class="row" style="margin-bottom:6px;background:#fff;padding:7px 10px;border:1px solid var(--line);border-radius:10px">
+  box.innerHTML = checked.map(d => `<div class="row" style="margin-bottom:6px;background:var(--card);padding:7px 10px;border:1px solid var(--line);border-radius:10px">
     <b style="flex:0 0 46px;font-size:13px;color:var(--g)">${DAYS[d]}</b>
     <div><label style="margin:0 0 2px;font-size:11px">Start</label><input id="rs_${d}" type="time" value="${prev[d].s}" style="margin:0;padding:7px 9px"></div>
     <div><label style="margin:0 0 2px;font-size:11px">End</label><input id="re_${d}" type="time" value="${prev[d].e}" style="margin:0;padding:7px 9px"></div>
@@ -1428,6 +1444,7 @@ async function studentHome() {
   const hwExHtml = await renderStudentHwAndExams(sb, me, bids, mids, flagOn('homework_tracker'), flagOn('exam_marks'));
   const sDue = fs.reduce((a, f) => a + rem(f), 0);
   const gStu = greetingLine(prof?.name);
+  scheduleTodayClassAlarms(ss.filter(x => x.session_date === today()), flagOn('native_local_alarms'));
   shell(`
     <div class="page-head">
       <div><div class="hero-kicker" style="margin-bottom:2px">${esc(gStu.dateStr)}</div><h2 style="margin:0">${esc(gStu.greet)}</h2><div class="page-sub">Your classes, homework, exam marks &amp; tuition fees</div></div>
@@ -1844,15 +1861,10 @@ async function teacherProfileView() {
   </div>`).join('') || '<div class="card muted">No reviews yet. Enrolled students can leave a verified rating &amp; review.</div>'}</div>`);
 }
 
-function shareTeacherProfile(tid) {
-  const link = location.origin + location.pathname + '?teacher=' + tid;
-  if (navigator.share) {
-    navigator.share({ title: 'Tuitly Teacher Profile', text: 'Check out this Teacher profile & batches on Tuitly:', url: link }).catch(() => {});
-  } else if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(link).then(() => toast('Profile link copied! Share in Facebook/WhatsApp', 'ok'));
-  } else {
-    toast(link, 'ok');
-  }
+async function shareTeacherProfile(tid) {
+  const url = `${location.origin}${location.pathname}?teacher=${tid}`;
+  if (await nativeShare({ title: 'Tuitly Teacher Profile', text: 'Check out my Tuitly Teacher Profile & Batches:', url }, flagOn('native_share_sheet'))) return;
+  toast(url, 'ok');
 }
 
 async function writeReview(tid) {
@@ -2084,6 +2096,7 @@ async function openChatPhoto(path, caption) {
   if (u) openImageLightbox(u, caption || 'Photo');
   else toast('Could not load photo', 'bad');
 }
+function onToggleBiometric() { toggleBiometricPref(); nativeHaptic('medium', flagOn('native_haptics')); draw(); }
 function floatThisChat(roomId, title) {
   pushChatHead({ roomId, title: title || 'Chat', preview: '', sb, q, me, onOpenFull: rid => go('chat', { room: rid }) });
   go('home');
@@ -2254,6 +2267,7 @@ async function sendMsg(id) {
     if (error.message.includes('reply_to_id')) { await q(sb.from('messages').insert({ room_id: id, body })); }
     else { toast(error.message, 'bad'); return; }
   }
+  nativeHaptic('light', flagOn('native_haptics'));
   loadMsgs(id);
 }
 async function deleteMsg(msgId, roomId) {
@@ -2461,6 +2475,7 @@ async function profileView() {
       </select>
     </div>` : ''}
     ${tp && flagOn('teacher_nid_verify') ? renderTeacherVerifyCard(tpd) : ''}
+    ${renderBiometricProfileCard(flagOn('native_biometric_lock'))}
     ${flagOn('referral_system') ? renderReferralCard(prof, 0) : ''}
     <div class="row" style="flex-wrap:wrap">
       <button class="btn" onclick="saveProfile()">💾 Save Full Profile</button>
@@ -2747,7 +2762,7 @@ async function setFeatured(id, v) {
   toast(v ? 'Teacher featured!' : 'Removed from featured', 'ok'); draw();
 }
 
-Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat });
+Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);

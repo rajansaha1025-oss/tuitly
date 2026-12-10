@@ -27,7 +27,13 @@ export const DEFAULT_FLAGS = {
   clash_detector: true,
   featured_teachers: false,
   pro_limits: false,
-  chat_heads_quick_reply: true
+  chat_heads_quick_reply: true,
+  native_haptics: true,
+  native_back_nav: true,
+  native_local_alarms: true,
+  native_share_sheet: true,
+  native_biometric_lock: true,
+  native_apk_updater: true
 };
 
 export const FLAG_META = [
@@ -57,7 +63,13 @@ export const FLAG_META = [
   ['clash_detector', '⚠️ Schedule Clash Detector', 'Time overlap hole routine/class save korar age warning'],
   ['featured_teachers', '⭐ Featured Teacher Boost Slot', 'Admin-featured teacher-ra Explore-e top-e ⭐ badge shoho thakbe'],
   ['pro_limits', '💎 Free Batch Limit Enforcement', 'Free teacher-der active batch limit (Admin-e set kora jay)'],
-  ['chat_heads_quick_reply', '💬 Chat Heads & Quick Reply', 'Messenger-style floating chat bubble & Instagram-style notification quick reply']
+  ['chat_heads_quick_reply', '💬 Chat Heads & Quick Reply', 'Messenger-style floating chat bubble & Instagram-style notification quick reply'],
+  ['native_haptics', '📳 Native Haptics & Status Bar', 'Android phone vibration feedback & Dark/Light status bar color sync'],
+  ['native_back_nav', '⬅️ Smart Android Back Button', 'Hardware back closes modal/navigates back (double-tap to exit)'],
+  ['native_local_alarms', '⏰ Offline 15-Min Class Alarms', 'Local Android reminder 15 min before today\'s class (works offline)'],
+  ['native_share_sheet', '📤 Native Android Share Sheet', 'Direct WhatsApp/System share sheet for Profile, Card & Receipts'],
+  ['native_biometric_lock', '🔐 Fingerprint / Biometric Lock', 'Optional Fingerprint/Face unlock toggle in Profile for app safety'],
+  ['native_apk_updater', '🚀 In-App Native APK Updater', 'Direct APK users get 1-tap update banner when newer APK is released']
 ];
 
 export const isFlag = (flags, key) => Boolean((flags && key in flags) ? flags[key] : DEFAULT_FLAGS[key]);
