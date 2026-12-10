@@ -396,7 +396,8 @@ async function teacherHome() {
     q(sb.from('fees').select('amount_due,amount_paid,discount,status').eq('teacher_id', me.id)),
     q(sb.from('batch_members').select('id,batch_id,status,member_type,student_id,display_name,invite_code').eq('status', 'active')),
     q(sb.from('class_sessions').select('batch_id,status').eq('teacher_id', me.id).eq('status', 'held')),
-    flagOn('today_dashboard') ? q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).eq('session_date', today()).order('start_time')) : Promise.resolve([])
+    flagOn('today_dashboard') ? q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).eq('session_date', today()).order('start_time')) : Promise.resolve([]),
+    q(sb.from('schedules').select('batch_id,days_of_week,start_time,end_time').eq('teacher_id', me.id).eq('is_active', true))
   ]);
 
   const activeB = bs.filter(b => b.status !== 'archived');
@@ -464,10 +465,18 @@ async function teacherHome() {
             <h3 style="margin:10px 0 4px;font-size:16px">${esc(b.name)}</h3>
             ${(b.subject_ids || []).length ? `<div class="sub-chips">${b.subject_ids.map(sid => `<span class="sub-chip">${esc(subName(sid) || 'Subject')}</span>`).join('')}</div>` : ''}
             <div class="muted" style="margin-top:6px">${cnt}${b.seat_limit ? '/' + b.seat_limit : ''} ${b.member_mode === 'count_only' ? '(Count-Only)' : 'students'} ${b.location ? '· ' + esc(b.location) : ''}</div>
+            ${(() => {
+              const bsc = (allSc || []).filter(x => x.batch_id === b.id);
+              if (!bsc.length) return `<div class="muted" style="font-size:12px;margin-top:4px;color:var(--gold)">📅 No class schedule set yet</div>`;
+              const dNames = [...new Set(bsc.flatMap(x => x.days_of_week || []))].map(d => DAYS[d]).filter(Boolean);
+              const firstT = hmRange(bsc[0].start_time, bsc[0].end_time);
+              return `<div class="muted" style="font-size:12px;margin-top:4px;color:var(--g);font-weight:600">📅 ${esc(dNames.join(', '))} · ${esc(firstT)}</div>`;
+            })()}
             ${b.fee_type === 'cycle_12' ? `<div class="prog-wrap"><div class="prog-meta"><span>12-Class Cycle</span><span>${held % (b.classes_per_cycle || 12)} / ${b.classes_per_cycle || 12} held</span></div><div class="prog-bar"><div class="prog-fill" style="width:${Math.max(6, pct)}%"></div></div></div>` : ''}
           </div>
           <div class="bcard-foot">
-            <button class="link" onclick="go('batch',{id:'${b.id}'})">Open Manage Panel →</button>
+            <button class="link" onclick="go('batch',{id:'${b.id}'})">Open Manage →</button>
+            <button class="link" style="color:var(--g);font-weight:700" onclick="openBatchSchedule('${b.id}')">📅 Schedule</button>
             ${offlineMs.length === 1 ? `<button class="link" style="color:var(--g);font-weight:700" onclick="openLinkOfflineModal('${offlineMs[0].id}',${jsq(offlineMs[0].display_name || b.name)},${jsq(b.name)},'${b.id}',${jsq(offlineMs[0].invite_code || '')})">🔗 Connect / Invite</button>` : ''}
             <button class="link" onclick="openBatchChat('${b.id}')">Batch Chat</button>
           </div>
@@ -546,7 +555,19 @@ function newBatchView() {
     </div>
 
     <div class="nb-step">
-      <div class="nb-step-head"><span class="nb-num">3</span><b>Connect Students (Optional)</b></div>
+      <div class="nb-step-head"><span class="nb-num">3</span><b>Weekly Class Schedule (Optional · Kobe Kon Time)</b></div>
+      <div class="fee-presets" style="margin-bottom:8px">
+        <button type="button" class="qr-chip" onclick="pickRoutinePreset('smw','nbdw')">Sat · Mon · Wed</button>
+        <button type="button" class="qr-chip" onclick="pickRoutinePreset('stt','nbdw')">Sun · Tue · Thu</button>
+        <button type="button" class="qr-chip" onclick="pickRoutinePreset('daily','nbdw')">Sat–Thu (6 days)</button>
+        <button type="button" class="qr-chip" onclick="pickRoutinePreset('clear','nbdw')">Clear</button>
+      </div>
+      <div class="days">${WEEK_ORDER.map(i => `<label><input type="checkbox" name="nbdw" value="${i}" onchange="renderNbDayTimes()">${DAYS[i]}</label>`).join('')}</div>
+      <div id="nbDayTimeRows" style="margin-top:6px"><div class="muted" style="font-size:12px">Tap days above (or a quick preset) to set Start &amp; End time for each day.</div></div>
+    </div>
+
+    <div class="nb-step">
+      <div class="nb-step-head"><span class="nb-num">4</span><b>Connect Students (Optional)</b></div>
       <div class="sub-picker" style="background:var(--g-soft);border-color:var(--line)">
         <div class="loc-head">
           <label style="margin:0;color:var(--g)">Connect Registered Student(s) Directly</label>
@@ -662,8 +683,21 @@ async function saveBatch() {
       }));
     }
   }
+  const nbDays = [...document.querySelectorAll('input[name=nbdw]:checked')].map(x => +x.value);
+  let schedCnt = 0;
+  for (const d of nbDays) {
+    const st = val('nbrs_' + d) || '16:30', en = val('nbre_' + d) || '18:00';
+    try {
+      const scRow = await q(sb.from('schedules').insert({
+        batch_id: b.id, teacher_id: me.id, days_of_week: [d],
+        subject_id: nbSelectedSubs[0] || null, start_time: st, end_time: en || null, place: b.location || null
+      }).select().single());
+      const gn = await sb.rpc('generate_sessions', { p_schedule: scRow.id, p_from: today(), p_to: addDays(30) });
+      schedCnt += (+gn.data || 0);
+    } catch (_) {}
+  }
   nbSelectedSubs = []; nbSubQ = ''; nbLinkedStudents = [];
-  toast('Created ' + b.name, 'ok');
+  toast(schedCnt ? `Created ${b.name} + ${schedCnt} classes scheduled!` : 'Created ' + b.name, 'ok');
   go('batch', { id: b.id });
 }
 
@@ -1140,6 +1174,12 @@ async function classesTab(b) {
       <label style="margin:0">Pick days, then set each day's own time</label>
       <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">+ Add Specific Date Class</button>${flagOn('attendance_register') && b.member_mode !== 'count_only' ? ` <button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
     </div>
+    <div class="fee-presets" style="margin:8px 0 6px">
+      <button type="button" class="qr-chip" onclick="pickRoutinePreset('smw','dw')">Sat · Mon · Wed</button>
+      <button type="button" class="qr-chip" onclick="pickRoutinePreset('stt','dw')">Sun · Tue · Thu</button>
+      <button type="button" class="qr-chip" onclick="pickRoutinePreset('daily','dw')">Sat–Thu (6 days)</button>
+      <button type="button" class="qr-chip" onclick="pickRoutinePreset('clear','dw')">Clear</button>
+    </div>
     <div class="days">${WEEK_ORDER.map(i => `<label><input type="checkbox" name="dw" value="${i}" onchange="renderDayTimeRows()">${DAYS[i]}</label>`).join('')}</div>
     <div id="dayTimeRows" style="margin-bottom:8px"></div>
     <select id="rj"><option value="">Subject (optional)</option>${subs.map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
@@ -1185,6 +1225,33 @@ function schedShiftMonth(n) { schedMonth = shiftMonth(schedMonth || monthKey(tod
 function shareSchedReport() {
   if (!lastSchedReport) return;
   window.open('https://wa.me/?text=' + encodeURIComponent(lastSchedReport), '_blank', 'noopener');
+}
+function openBatchSchedule(bid) {
+  tab = 'classes';
+  go('batch', { id: bid });
+}
+function pickRoutinePreset(preset, inputName) {
+  const map = { smw: [6, 1, 3], stt: [0, 2, 4], daily: [6, 0, 1, 2, 3, 4], clear: [] };
+  const want = new Set(map[preset] || []);
+  document.querySelectorAll(`input[name="${inputName}"]`).forEach(cb => { cb.checked = want.has(+cb.value); });
+  if (inputName === 'nbdw') renderNbDayTimes();
+  else renderDayTimeRows();
+}
+function renderNbDayTimes() {
+  const box = document.getElementById('nbDayTimeRows');
+  if (!box) return;
+  const checked = [...document.querySelectorAll('input[name=nbdw]:checked')].map(x => +x.value);
+  if (!checked.length) { box.innerHTML = '<div class="muted" style="font-size:12px">Tap days above (or a quick preset) to set Start &amp; End time for each day.</div>'; return; }
+  const prev = {};
+  checked.forEach(d => {
+    const sEl = document.getElementById('nbrs_' + d), eEl = document.getElementById('nbre_' + d);
+    prev[d] = { s: sEl ? sEl.value : '16:30', e: eEl ? eEl.value : '18:00' };
+  });
+  box.innerHTML = checked.map(d => `<div class="row" style="margin-bottom:6px;background:var(--card);padding:7px 10px;border:1px solid var(--line);border-radius:10px">
+    <b style="flex:0 0 46px;font-size:13px;color:var(--g)">${DAYS[d]}</b>
+    <div><label style="margin:0 0 2px;font-size:11px">Start</label><input id="nbrs_${d}" type="time" value="${prev[d].s}" style="margin:0;padding:7px 9px"></div>
+    <div><label style="margin:0 0 2px;font-size:11px">End</label><input id="nbre_${d}" type="time" value="${prev[d].e}" style="margin:0;padding:7px 9px"></div>
+  </div>`).join('');
 }
 function renderDayTimeRows() {
   const box = document.getElementById('dayTimeRows');
@@ -2762,7 +2829,7 @@ async function setFeatured(id, v) {
   toast(v ? 'Teacher featured!' : 'Removed from featured', 'ok'); draw();
 }
 
-Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric });
+Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric, openBatchSchedule, pickRoutinePreset, renderNbDayTimes });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);
