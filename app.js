@@ -1,160 +1,17 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { $, esc, jsq, iso, today, addDays, hm, hmRange, fmtDate, taka, tag, avatarHtml, DAYS, NONE, wa, val, toast, ask, emptyState, skeletonView, errorState } from './js/utils.js';
+import { DOW, WEEK_ORDER, STATUS_META, addDaysIso, dowOf, weekStartIso, weekDates, monthKey, monthBounds, shiftMonth, monthLabel, weeklyRoutine, classesPerWeek, isOverdue, summarize, describeSession, monthReportText } from './js/schedule-utils.js';
+import { BD_DIVISIONS, BD_AREAS, parseLoc, buildLocPicker, onDivChange, onDistChange, onAreaChange, readLocPicker, detectGPS } from './js/bd-locations.js';
+import { DEFAULT_FLAGS, isFlag, applyTheme, toggleTheme, themeIcon, renderTodayHero, openHolidayModal, openFeeReceipt, examsTabView, createExamModal, enterMarksModal, openProgressReport, openGuardianLinkModal, renderGuardianPortal, renderTeacherVerifyCard, uploadTeacherVerifyDoc, openVerifyDoc, renderAdminFeatureFlags } from './js/v18-features.js';
+import { t, getLang, toggleLang, initPwaInstall, renderPwaInstallBar, triggerPwaInstall, dismissPwaInstall, maybeShowOnboarding, initPullToRefresh, renderQuickFab, toggleFab } from './js/i18n.js';
+import { openVisitingCardModal, homeworkTabView, addHomeworkModal, reviewHomeworkModal, syllabusTabView, openQuickAttendanceModal, renderIncomeChart, downloadCsv, exportFullBackup, renderReferralCard } from './js/v19-features.js';
+import { compressImage, checkRoutineClash, checkDateClash, openBroadcastModal, openAttendanceRegisterModal, renderStudentHwAndExams, submitHomeworkModal } from './js/v20-pro.js';
+import { isSoundMuted, showHeadsUpBanner, openProNotifCenter, navigateFromNotif } from './js/notifications.js';
+import { markRoomSeen, linkifyEscaped, copyChatText, scrollToMsg, openImageLightbox, TEACHER_QUICK_REPLIES, renderProChatInbox } from './js/chat-pro.js';
+import { calcProfileCompletion, renderProfileProgress, renderFeeProgressBar, renderFeeLedgerList, buildDueSummaryText, greetingLine, renderScheduleGrouped } from './js/ui-pro.js';
 
 const $app = document.getElementById('app');
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-const today = () => iso(new Date());
-const addDays = n => iso(new Date(Date.now() + n * 864e5));
-const hm = (t, period = true) => {
-  if (!t) return '';
-  let [h, m] = String(t).split(':');
-  h = +h;
-  const p = h < 4 ? 'Rat' : h < 6 ? 'Vhor' : h < 12 ? 'Sokal' : h < 15 ? 'Dupur' : h < 18 ? 'Bikal' : h < 20 ? 'Sondha' : 'Rat';
-  return `${h % 12 || 12}:${(m || '00').slice(0, 2)} ${h >= 12 ? 'PM' : 'AM'}` + (period ? ` (${p})` : '');
-};
-const hmRange = (s, e) => !s ? '' : (!e ? hm(s, true) : `${hm(s, false)} – ${hm(e, true)}`);
-const fmtDate = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-const taka = n => '৳' + Number(n || 0).toLocaleString('en-IN');
-const tag = (s, cls = '') => `<span class="tag ${cls || s}">${esc(s)}</span>`;
-const avatarHtml = (url, name, size = 'sm') => url
-  ? `<img class="avatar ${size}" src="${esc(url)}" alt="${esc(name || '')}">`
-  : `<span class="avatar ${size}">${esc((name || 'U').trim().slice(0, 1).toUpperCase())}</span>`;
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const NONE = ['00000000-0000-0000-0000-000000000000'];
-const wa = (phone, text) => {
-  let d = String(phone || '').replace(/\D/g, '');
-  if (!d) return '';
-  if (d.startsWith('0')) d = '88' + d;
-  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
-};
-const val = id => (document.getElementById(id)?.value || '').trim();
-
-/* ---------- Bangladesh Courier/Foodpanda-style Location Data (8 Divisions, 64 Districts, Popular Areas) ---------- */
-const BD_DIVISIONS = {
-  'Dhaka': ['Dhaka', 'Gazipur', 'Narayanganj', 'Narsingdi', 'Tangail', 'Munshiganj', 'Manikganj', 'Faridpur', 'Gopalganj', 'Kishoreganj', 'Madaripur', 'Rajbari', 'Shariatpur'],
-  'Chattogram': ['Chattogram', 'Cox\'s Bazar', 'Cumilla', 'Brahmanbaria', 'Chandpur', 'Feni', 'Noakhali', 'Lakshmipur', 'Rangamati', 'Bandarban', 'Khagrachhari'],
-  'Rajshahi': ['Rajshahi', 'Bogura', 'Pabna', 'Sirajganj', 'Natore', 'Naogaon', 'Chapainawabganj', 'Joypurhat'],
-  'Khulna': ['Khulna', 'Jashore', 'Satkhira', 'Kushtia', 'Jhenaidah', 'Bagerhat', 'Chuadanga', 'Magura', 'Meherpur', 'Narail'],
-  'Sylhet': ['Sylhet', 'Moulvibazar', 'Habiganj', 'Sunamganj'],
-  'Barishal': ['Barishal', 'Patuakhali', 'Bhola', 'Pirojpur', 'Barguna', 'Jhalokati'],
-  'Rangpur': ['Rangpur', 'Dinajpur', 'Gaibandha', 'Kurigram', 'Lalmonirhat', 'Nilphamari', 'Panchagarh', 'Thakurgaon'],
-  'Mymensingh': ['Mymensingh', 'Jamalpur', 'Netrokona', 'Sherpur']
-};
-
-const BD_AREAS = {
-  'Dhaka': ['Mirpur-1', 'Mirpur-2', 'Mirpur-10', 'Mirpur-11', 'Mirpur-12', 'Mirpur DOHS', 'Uttara Sector 1-7', 'Uttara Sector 8-14', 'Dhanmondi', 'Mohammadpur', 'Gulshan', 'Banani', 'Bashundhara R/A', 'Badda', 'Rampura', 'Khilgaon', 'Malibagh', 'Motijheel', 'Farmgate', 'Tejgaon', 'Lalbagh', 'Old Dhaka', 'Jatrabari', 'Wari', 'Shyamoli', 'Kallyanpur', 'Savar', 'Keraniganj', 'Online'],
-  'Gazipur': ['Tongi', 'Joydebpur', 'Board Bazar', 'Konabari', 'Gazipur Sadar', 'Kaliakair', 'Sreepur', 'Online'],
-  'Narayanganj': ['Chashara', 'Fatullah', 'Siddhirganj', 'Narayanganj Sadar', 'Rupganj', 'Sonargaon', 'Bandar', 'Online'],
-  'Narsingdi': ['Narsingdi Sadar', 'Madhabdi', 'Shibpur', 'Raipura', 'Palash', 'Ghorashal', 'Belabo', 'Monohardi', 'Online'],
-  'Chattogram': ['Agrabad', 'GEC Circle', 'Nasirabad', 'Panchlaish', 'Halishahar', 'Khulshi', 'Kotwali', 'Chawkbazar', 'Patenga', 'Muradpur', 'Bahaddarhat', 'Online'],
-  'Cumilla': ['Kandirpar', 'Cumilla Sadar', 'Tomson Bridge', 'Cantonment', 'Laksam', 'Daudkandi', 'Online'],
-  'Sylhet': ['Zindabazar', 'Amberkhana', 'Shahjalal Uposhohor', 'Subidbazar', 'Tilagor', 'Mirabazar', 'Sylhet Sadar', 'Online'],
-  'Rajshahi': ['Shaheb Bazar', 'Kazla', 'Motihar', 'Talaimari', 'Uposhohor', 'Rajshahi Sadar', 'Online'],
-  'Khulna': ['Sonadanga', 'Shib Bari', 'Khalishpur', 'Daulatpur', 'Nirala', 'Khulna Sadar', 'Online'],
-  'Mymensingh': ['Town Hall', 'Charpara', 'Ganginarpar', 'Maskanda', 'Mymensingh Sadar', 'Online'],
-  'Bogura': ['Satmatha', 'Bogura Sadar', 'Sherpur', 'Online'],
-  'Barishal': ['Sadar Road', 'Nathullabad', 'Rupatali', 'Barishal Sadar', 'Online'],
-  'Rangpur': ['Jahaj Company More', 'Lalbagh', 'Dhap', 'Rangpur Sadar', 'Online']
-};
-
-function parseLoc(str) {
-  const parts = String(str || '').split(',').map(x => x.trim()).filter(Boolean);
-  let div = '', dist = '', area = '';
-  for (const p of parts) {
-    if (BD_DIVISIONS[p]) { div = p; continue; }
-    for (const [dName, dList] of Object.entries(BD_DIVISIONS)) {
-      if (dList.includes(p)) { dist = p; if (!div) div = dName; }
-    }
-  }
-  const rest = parts.filter(p => p !== div && p !== dist);
-  area = rest.join(', ');
-  return { div, dist, area };
-}
-
-function buildLocPicker(prefix, currentVal, label = 'Location (Division → District → Area)') {
-  const { div, dist, area } = parseLoc(currentVal);
-  const divs = Object.keys(BD_DIVISIONS);
-  const dists = div ? (BD_DIVISIONS[div] || []) : [];
-  const areas = dist ? (BD_AREAS[dist] || [dist + ' Sadar', 'Online']) : [];
-  const isCustom = area && !areas.includes(area);
-  return `<div class="loc-box">
-    <div class="loc-head">
-      <label style="margin:0">${esc(label)}</label>
-      <button type="button" class="btn sm ghost" onclick="detectGPS('${prefix}')">📍 Use Current Location</button>
-    </div>
-    <div class="grid3">
-      <select id="${prefix}_div" onchange="onDivChange('${prefix}')" style="margin:0">
-        <option value="">Division</option>
-        ${divs.map(d => `<option value="${esc(d)}" ${d === div ? 'selected' : ''}>${esc(d)}</option>`).join('')}
-      </select>
-      <select id="${prefix}_dist" onchange="onDistChange('${prefix}')" style="margin:0">
-        <option value="">District</option>
-        ${dists.map(d => `<option value="${esc(d)}" ${d === dist ? 'selected' : ''}>${esc(d)}</option>`).join('')}
-      </select>
-      <select id="${prefix}_area" onchange="onAreaChange('${prefix}')" style="margin:0">
-        <option value="">Area / Thana</option>
-        ${areas.map(a => `<option value="${esc(a)}" ${a === area ? 'selected' : ''}>${esc(a)}</option>`).join('')}
-        <option value="__other__" ${isCustom ? 'selected' : ''}>Other (Type Area)</option>
-      </select>
-    </div>
-    <input id="${prefix}_custom" placeholder="Specific area / road / house (optional)" value="${esc(isCustom ? area : '')}" style="margin:8px 0 0;${isCustom ? '' : 'display:none'}">
-  </div>`;
-}
-
-function onDivChange(p) {
-  const div = val(p + '_div');
-  const distEl = document.getElementById(p + '_dist');
-  const areaEl = document.getElementById(p + '_area');
-  const dists = div ? (BD_DIVISIONS[div] || []) : [];
-  distEl.innerHTML = '<option value="">District</option>' + dists.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
-  areaEl.innerHTML = '<option value="">Area / Thana</option><option value="__other__">Other (Type Area)</option>';
-  const cus = document.getElementById(p + '_custom');
-  if (cus) cus.style.display = 'none';
-}
-function onDistChange(p) {
-  const dist = val(p + '_dist');
-  const areaEl = document.getElementById(p + '_area');
-  const areas = dist ? (BD_AREAS[dist] || [dist + ' Sadar', 'Online']) : [];
-  areaEl.innerHTML = '<option value="">Area / Thana</option>' + areas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('') + '<option value="__other__">Other (Type Area)</option>';
-}
-function onAreaChange(p) {
-  const a = val(p + '_area');
-  const cus = document.getElementById(p + '_custom');
-  if (cus) cus.style.display = a === '__other__' ? 'block' : 'none';
-}
-function readLocPicker(p) {
-  const div = val(p + '_div'), dist = val(p + '_dist'), aSel = val(p + '_area'), cus = val(p + '_custom');
-  const area = aSel === '__other__' ? cus : aSel;
-  return [area, dist, div].filter(Boolean).join(', ');
-}
-async function detectGPS(p) {
-  if (!navigator.geolocation) return toast('GPS not supported on this browser', 'bad');
-  toast('Detecting your location...');
-  navigator.geolocation.getCurrentPosition(async pos => {
-    try {
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&accept-language=en`);
-      const d = await r.json();
-      const addr = d.address || {};
-      const areaName = addr.suburb || addr.neighbourhood || addr.quarter || addr.town || addr.village || addr.city_district || '';
-      const rawState = (addr.state || '').replace(' Division', '');
-      const rawDist = (addr.state_district || addr.city || addr.county || '').replace(' District', '');
-      const divMatch = Object.keys(BD_DIVISIONS).find(x => rawState.toLowerCase().includes(x.toLowerCase())) || 'Dhaka';
-      document.getElementById(p + '_div').value = divMatch;
-      onDivChange(p);
-      const distMatch = (BD_DIVISIONS[divMatch] || []).find(x => rawDist.toLowerCase().includes(x.toLowerCase())) || (BD_DIVISIONS[divMatch] || [])[0] || '';
-      if (distMatch) { document.getElementById(p + '_dist').value = distMatch; onDistChange(p); }
-      const areaEl = document.getElementById(p + '_area');
-      const areas = BD_AREAS[distMatch] || [];
-      const exactArea = areas.find(x => areaName && x.toLowerCase().includes(areaName.toLowerCase()));
-      if (exactArea) { areaEl.value = exactArea; onAreaChange(p); }
-      else if (areaName) { areaEl.value = '__other__'; onAreaChange(p); document.getElementById(p + '_custom').value = areaName; }
-      toast('Location detected: ' + (areaName || distMatch), 'ok');
-    } catch (e) { toast('Could not auto-fill address; please select manually', 'bad'); }
-  }, () => toast('Location permission denied', 'bad'), { timeout: 8000 });
-}
-
 
 if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
   $app.innerHTML = `<div class="login-wrap"><div class="login"><img src="icon-192.png" width="76" height="76" alt="Tuitly" style="border-radius:16px"><h1>Tuitly</h1><p class="muted">Open <code>config.js</code> and paste your Supabase <b>Project URL</b> and <b>Anon Key</b> to go live.</p></div></div>`;
@@ -164,10 +21,13 @@ if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
 
-let me, prof, tp, sp, mode, view = { n: 'home' }, tab = 'members', bFilter = 'active', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '';
+let me, prof, tp, sp, mode, appFlags = { ...DEFAULT_FLAGS }, freeBatchLimit = 999, view = { n: 'home' }, tab = 'members', bFilter = 'active', batchQ = '', schedFilter = 'all', feeFilter = 'all', feeLedgerTab = 'open', feeLedgerBatch = 'all', feeLedgerQ = '', feeLedgerCache = null, subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', chatInboxFilter = 'all', chatInboxQ = '', chatInboxCache = null, typingTimerMap = {}, lastTypingSent = 0, replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '', nbLinkedStudents = [];
 
 /* ---------- auth & roles ---------- */
 async function boot() {
+  applyTheme(true);
+  const gTok = new URLSearchParams(location.search).get('guardian');
+  if (gTok) return await renderGuardianPortal($app, sb, gTok);
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { me = null; return loginView(); }
   me = session.user;
@@ -179,11 +39,40 @@ async function boot() {
   if (!tp && !sp) return roleView();
   try { mode = localStorage.mode; } catch (e) {}
   if ((mode === 'teacher' && !tp) || (mode === 'student' && !sp) || !mode) mode = tp ? 'teacher' : 'student';
+  const refParam = new URLSearchParams(location.search).get('ref');
+  if (refParam) { try { localStorage.setItem('tuitly_ref', refParam); } catch (_) {} }
   await refreshMeta();
+  if (flagOn('referral_system')) {
+    let savedRef = '';
+    try { savedRef = localStorage.getItem('tuitly_ref') || ''; } catch (_) {}
+    if (savedRef && !prof.referred_by) {
+      sb.rpc('claim_referral', { p_code: savedRef }).then(r => { if (r.data) try { localStorage.removeItem('tuitly_ref'); } catch (_) {} });
+    }
+  }
+  if (flagOn('quick_fab_refresh')) initPullToRefresh(() => draw());
+  if (flagOn('onboarding_pwa')) setTimeout(() => maybeShowOnboarding(true), 450);
   startNotifStream();
-  const urlTid = new URLSearchParams(location.search).get('teacher');
-  if (urlTid) go('teacherProfile', { id: urlTid });
-  else go('home');
+  const spParams = new URLSearchParams(location.search);
+  const urlTid = spParams.get('teacher');
+  const openType = spParams.get('open');
+  const openId = spParams.get('id');
+  if (urlTid) {
+    go('teacherProfile', { id: urlTid });
+  } else if (openType === 'chat' && openId) {
+    try { history.replaceState({}, '', location.pathname); } catch (_) {}
+    go('chat', { room: openId });
+  } else if (openType === 'batch' && openId) {
+    try { history.replaceState({}, '', location.pathname); } catch (_) {}
+    go(mode === 'teacher' ? 'batch' : 'home', mode === 'teacher' ? { id: openId } : {});
+  } else if (openType === 'fees') {
+    try { history.replaceState({}, '', location.pathname); } catch (_) {}
+    go(mode === 'teacher' ? 'fees' : 'home');
+  } else if (openType === 'schedule') {
+    try { history.replaceState({}, '', location.pathname); } catch (_) {}
+    go(mode === 'teacher' ? 'schedule' : 'home');
+  } else {
+    go('home');
+  }
 }
 
 let authTab = 'signin';
@@ -267,18 +156,38 @@ async function chooseRole(r, both) {
   await q(sb.from('profiles').update({ roles: both ? ['teacher', 'student'] : [r] }).eq('id', me.id));
   await q(sb.from(r === 'teacher' ? 'teacher_profiles' : 'student_profiles').insert({ user_id: me.id }));
   try { localStorage.mode = r; } catch (e) {}
-  boot();
+  window.addEventListener('online', () => {
+  const b = document.getElementById('netBanner'); if (b) b.style.display = 'none';
+  toast('Back online', 'ok');
+});
+window.addEventListener('offline', () => {
+  const b = document.getElementById('netBanner'); if (b) b.style.display = 'block';
+  toast('You are offline', 'bad');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const modals = document.querySelectorAll('.modal');
+    if (modals.length) modals[modals.length - 1].remove();
+  }
+});
+initPwaInstall();
+boot();
 }
 function switchMode() { mode = mode === 'teacher' ? 'student' : 'teacher'; try { localStorage.mode = mode; } catch (e) {} go('home'); }
 function signOut() { try { localStorage.removeItem('mode'); } catch (e) {} sb.auth.signOut(); }
 async function refreshMeta() {
-  const [subs, ns] = await Promise.all([
+  const [subs, ns, psRes] = await Promise.all([
     q(sb.from('subjects').select('*').order('level').order('sort_order')),
-    q(sb.from('notifications').select('id').eq('is_read', false))
+    q(sb.from('notifications').select('id').eq('is_read', false)),
+    sb.from('platform_settings').select('feature_flags,free_batch_limit').eq('id', 1).maybeSingle()
   ]);
   allSubs = subs || [];
   unreadCount = (ns || []).length;
+  appFlags = { ...DEFAULT_FLAGS, ...(psRes?.data?.feature_flags || {}) };
+  freeBatchLimit = psRes?.data?.free_batch_limit || 999;
+  applyTheme(isFlag(appFlags, 'dark_mode'));
 }
+const flagOn = k => isFlag(appFlags, k);
 const subName = id => (allSubs.find(s => s.id === id) || {}).name_en || '';
 
 /* ---------- Realtime Notifications + Sound + Mobile Lock-Screen Web Push ---------- */
@@ -291,7 +200,21 @@ function urlB64ToUint8(b64) {
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
+function updateBellBadge(cnt) {
+  unreadCount = Math.max(0, cnt || 0);
+  document.querySelectorAll('[data-notif-bell]').forEach(btn => {
+    let dot = btn.querySelector('.bell-dot');
+    if (unreadCount > 0) {
+      if (!dot) { dot = document.createElement('span'); dot.className = 'bell-dot'; btn.appendChild(dot); }
+      dot.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+    } else if (dot) {
+      dot.remove();
+    }
+  });
+}
+
 function playNotifChime() {
+  if (isSoundMuted()) return;
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -310,19 +233,15 @@ function startNotifStream() {
   notifCh = sb.channel('notif-' + me.id)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + me.id }, async payload => {
       const n = payload.new;
-      unreadCount++;
+      updateBellBadge(unreadCount + 1);
       playNotifChime();
-      toast('🔔 ' + (n.title || 'New update') + (n.body ? ': ' + n.body.slice(0, 60) : ''), 'ok');
-      document.querySelectorAll('.bell-btn').forEach(btn => {
-        let dot = btn.querySelector('.bell-dot');
-        if (!dot) { dot = document.createElement('span'); dot.className = 'bell-dot'; btn.appendChild(dot); }
-        dot.textContent = unreadCount;
-      });
-      if ('Notification' in window && Notification.permission === 'granted') {
+      showHeadsUpBanner(n, item => navigateFromNotif(item, go, mode));
+      if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
         try {
+          const tag = (n.type || 'tuitly') + '-' + (n.ref_id || 'gen');
           const reg = await navigator.serviceWorker?.getRegistration();
-          if (reg) reg.showNotification(n.title || 'Tuitly', { body: n.body || '', icon: 'icon-192.png' });
-          else new Notification(n.title || 'Tuitly', { body: n.body || '', icon: 'icon-192.png' });
+          if (reg) reg.showNotification(n.title || 'Tuitly', { body: n.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: true });
+          else new Notification(n.title || 'Tuitly', { body: n.body || '', icon: 'icon-192.png', tag });
         } catch (e) {}
       }
     })
@@ -362,16 +281,11 @@ async function enableMobilePush() {
 }
 
 async function openNotifs() {
-  const ns = await q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(20));
-  const r = await ask('Notifications (' + ns.length + ')', ns.length
-    ? ns.map(n => ({ type: 'note', label: (n.is_read ? '' : '● ') + n.title + ' — ' + (n.body || '') }))
-    : [{ type: 'note', label: 'No notifications yet.' }], ns.some(n => !n.is_read) ? 'Mark All Read' : 'Close');
-  if (r && ns.some(n => !n.is_read)) {
-    await q(sb.from('notifications').update({ is_read: true }).eq('user_id', me.id).eq('is_read', false));
-    unreadCount = 0;
-    toast('All notifications marked read', 'ok');
-    draw();
-  }
+  await openProNotifCenter({
+    sb, q, me, mode, go,
+    onReadChange: cnt => updateBellBadge(cnt),
+    onEnablePush: enableMobilePush
+  });
 }
 
 /* ---------- shell, toast & modal ---------- */
@@ -397,75 +311,72 @@ const navItems = () => [
 
 function shell(html) {
   const act = navItems().some(i => i[0] === view.n) ? view.n : 'home';
-  const nav = navItems().map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${l}</span></button>`).join('');
-  const mobNav = navItems().slice(0, 5).map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${l.split(' ')[0]}</span></button>`).join('');
+  const nav = navItems().map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${esc(t(l))}</span></button>`).join('');
+  const mobNav = navItems().slice(0, 5).map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${esc(t(l).split(' ')[0])}</span></button>`).join('');
   const sw = tp && sp ? `<button class="chip" onclick="switchMode()">${mode === 'teacher' ? 'Teacher' : 'Student'} ⇄</button>` : '';
+  const langBtn = flagOn('bn_en_toggle') ? `<button class="chip" onclick="onToggleLang()" title="Switch Bangla / English">${getLang() === 'bn' ? 'EN' : 'বাংলা'}</button>` : '';
+  const dmBtn = flagOn('dark_mode') ? `<button class="bell-btn" onclick="onToggleTheme()" title="Toggle Dark / Light Mode" aria-label="Toggle Dark Mode" style="font-size:16px">${themeIcon()}</button>` : '';
   $app.innerHTML = `<div class="app">
     <aside class="side">
-      <div class="brand"><img src="icon-192.png" width="38" height="38" alt="Tuitly" style="border-radius:10px"><div style="flex:1"><b>TUITLY</b><span>${mode === 'teacher' ? 'Teacher Workspace' : 'Student Portal'}</span></div><button class="bell-btn" onclick="openNotifs()" title="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount}</span>` : ''}</button></div>
+      <div class="brand"><img src="icon-192.png" width="38" height="38" alt="Tuitly" style="border-radius:10px"><div style="flex:1"><b>TUITLY</b><span>${mode === 'teacher' ? 'Teacher Workspace' : 'Student Portal'}</span></div>${dmBtn}<button class="bell-btn" data-notif-bell onclick="openNotifs()" title="Notifications" aria-label="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}</button></div>
       ${nav}
       <div class="who"><div style="display:flex;align-items:center;gap:9px;margin-bottom:4px">${avatarHtml(prof?.photo_url, prof?.name, 'sm')}<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(prof?.name || 'User')}</b><span class="muted">${mode === 'teacher' ? 'Teacher' : 'Student'}</span></div></div>${sw}</div>
     </aside>
     <div class="mw">
-      <header class="top"><img src="icon-192.png" width="32" height="32" alt="Tuitly" style="border-radius:8px"><b>TUITLY</b><span class="grow"></span>${sw}<button class="bell-btn" onclick="openNotifs()" title="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount}</span>` : ''}</button></header>
-      <main>${html}</main>
+      <header class="top"><img src="icon-192.png" width="32" height="32" alt="Tuitly" style="border-radius:8px"><b>TUITLY</b><span class="grow"></span>${langBtn}${sw}${dmBtn}<button class="bell-btn" data-notif-bell onclick="openNotifs()" title="Notifications" aria-label="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}</button></header>
+      <div id="netBanner" class="net-banner" style="display:${navigator.onLine ? 'none' : 'block'}">📡 You are offline — showing cached data</div>
+      ${renderPwaInstallBar(flagOn('onboarding_pwa'))}
+      <main class="view-in">${html}</main>
     </div>
+    ${renderQuickFab(flagOn('quick_fab_refresh'), mode === 'teacher', flagOn('holiday_calendar'))}
     <nav class="bottom">${mobNav}</nav>
   </div>`;
-}
-
-function toast(m, tone = '') {
-  const e = document.createElement('div');
-  e.className = 'toast' + (tone ? ' ' + tone : '');
-  e.textContent = m;
-  document.body.appendChild(e);
-  setTimeout(() => e.remove(), 3200);
-}
-
-function ask(title, fields, okText = 'Save') {
-  return new Promise(res => {
-    const m = document.createElement('div');
-    m.className = 'modal';
-    m.innerHTML = `<div class="sheet"><h3>${esc(title)}</h3>${fields.map(f => f.type === 'select'
-      ? `<label>${esc(f.label)}</label><select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${v === f.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
-      : f.type === 'note' ? `<p class="muted" style="margin-bottom:12px">${esc(f.label)}</p>`
-      : `<label>${esc(f.label)}</label><input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}">`).join('')}
-      <div class="row" style="margin-top:6px"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>${esc(okText)}</button></div></div>`;
-    const done = v => { m.remove(); res(v); };
-    m.onclick = e => { if (e.target === m || e.target.dataset.x !== undefined) done(null); };
-    m.querySelector('[data-ok]').onclick = () => done(Object.fromEntries([...m.querySelectorAll('[name]')].map(i => [i.name, i.value.trim()])));
-    document.body.appendChild(m);
-  });
 }
 
 function go(n, p = {}) { view = { n, ...p }; if (n !== 'chat' && ch) { sb.removeChannel(ch); ch = null; } if (n === 'batch') tab = 'members'; draw(); window.scrollTo(0, 0); }
 function setTab(t) { tab = t; draw(); }
 function setBFilter(f) { bFilter = f; draw(); }
 
+let drawSeq = 0;
 async function draw() {
+  const seq = ++drawSeq;
+  const mainEl = document.querySelector('main');
+  let skelTimer = null;
+  if (mainEl && view.n !== 'newBatch') {
+    skelTimer = setTimeout(() => { if (seq === drawSeq && mainEl.isConnected) mainEl.innerHTML = skeletonView(); }, 180);
+  }
   try {
-    if (view.n === 'profile') return await profileView();
+    if (view.n === 'profile') { await profileView(); return; }
     const R = { schedule: scheduleView, fees: feesView, explore: exploreView, chat: chatView, admin: adminView, teacherProfile: teacherProfileView };
-    if (R[view.n]) return await R[view.n]();
-    if (view.n === 'newBatch') return newBatchView();
-    if (view.n === 'batch') return await batchView();
-    return mode === 'teacher' ? await teacherHome() : await studentHome();
-  } catch (e) { console.error(e); }
+    if (R[view.n]) { await R[view.n](); return; }
+    if (view.n === 'newBatch') { newBatchView(); return; }
+    if (view.n === 'batch') { await batchView(); return; }
+    if (mode === 'teacher') await teacherHome(); else await studentHome();
+  } catch (e) {
+    console.error(e);
+    if (seq === drawSeq) shell(errorState(e?.message || 'Network error while loading data.'));
+  } finally {
+    if (skelTimer) clearTimeout(skelTimer);
+  }
 }
+function retryDraw() { draw(); }
 
 /* ---------- teacher dashboard ---------- */
 async function teacherHome() {
-  const [bs, rq, fs, ms, cs] = await Promise.all([
+  const [bs, rq, fs, ms, cs, tdCls] = await Promise.all([
     q(sb.from('batches').select('*').eq('teacher_id', me.id).order('created_at', { ascending: false })),
     q(sb.from('enroll_requests').select('*,batches(name,default_fee),profiles!student_id(name)').eq('teacher_id', me.id).in('status', ['pending', 'contacted']).order('created_at')),
     q(sb.from('fees').select('amount_due,amount_paid,discount,status').eq('teacher_id', me.id)),
-    q(sb.from('batch_members').select('batch_id,status').eq('status', 'active')),
-    q(sb.from('class_sessions').select('batch_id,status').eq('teacher_id', me.id).eq('status', 'held'))
+    q(sb.from('batch_members').select('id,batch_id,status,member_type,student_id,display_name,invite_code').eq('status', 'active')),
+    q(sb.from('class_sessions').select('batch_id,status').eq('teacher_id', me.id).eq('status', 'held')),
+    flagOn('today_dashboard') ? q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).eq('session_date', today()).order('start_time')) : Promise.resolve([])
   ]);
 
   const activeB = bs.filter(b => b.status !== 'archived');
   const archivedB = bs.filter(b => b.status === 'archived');
-  const list = bFilter === 'active' ? activeB : archivedB;
+  const bqLow = batchQ.trim().toLowerCase();
+  const list = (bFilter === 'active' ? activeB : archivedB).filter(b => !bqLow || (b.name || '').toLowerCase().includes(bqLow) || (b.location || '').toLowerCase().includes(bqLow) || (b.subject_ids || []).some(sid => (subName(sid) || '').toLowerCase().includes(bqLow)));
+  const gLine = greetingLine(prof?.name);
 
   const totalStudents = activeB.reduce((sum, b) => sum + (b.member_mode === 'count_only' ? (b.member_count || 0) : ms.filter(m => m.batch_id === b.id).length), 0);
   const collected = fs.reduce((a, f) => a + (+f.amount_paid || 0), 0);
@@ -473,14 +384,18 @@ async function teacherHome() {
 
   shell(`
     <div class="page-head">
-      <div><h2>Tuitions &amp; Batches</h2><div class="page-sub">Manage single students, batches, 12-class cycles &amp; archive</div></div>
+      <div><div class="hero-kicker" style="margin-bottom:2px">${esc(gLine.dateStr)}</div><h2 style="margin:0">${esc(gLine.greet)}</h2><div class="page-sub">Manage tuitions, batches, 12-class cycles &amp; fees</div></div>
       <div class="badges">
+        ${flagOn('visiting_card') ? `<button class="btn ghost" onclick="onOpenVisitingCard('${me.id}')">🪪 Visiting Card</button>` : ''}
         <button class="btn ghost" onclick="shareTeacherProfile('${me.id}')">🔗 Share Profile</button>
+        ${flagOn('holiday_calendar') ? `<button class="btn ghost" onclick="onOpenHoliday()">🎉 Holiday Off</button>` : ''}
+        ${flagOn('broadcast_notice') ? `<button class="btn ghost" onclick="onOpenBroadcast()">📢 Broadcast All</button>` : ''}
         <button class="btn ghost" onclick="viewFollowers('${me.id}')">👥 Followers</button>
         <button class="btn" onclick="go('newBatch')">+ New Tuition / Batch</button>
       </div>
     </div>
 
+    ${flagOn('today_dashboard') ? renderTodayHero(tdCls, true) : ''}
     <div class="stats">
       <div class="stat"><div class="lbl">Active Tuitions</div><div class="val">${activeB.length}</div><div class="sub">${archivedB.length} archived saved</div></div>
       <div class="stat"><div class="lbl">Active Students</div><div class="val">${totalStudents}</div><div class="sub">Linked + Named + Count</div></div>
@@ -497,20 +412,25 @@ async function teacherHome() {
       `).join('')}</div>
     </div>` : ''}
 
-    <div class="tabs" style="max-width:260px">
-      <button class="${bFilter === 'active' ? 'on' : ''}" onclick="setBFilter('active')">Active (${activeB.length})</button>
-      <button class="${bFilter === 'archived' ? 'on' : ''}" onclick="setBFilter('archived')">Archived (${archivedB.length})</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <div class="tabs" style="margin:0">
+        <button class="${bFilter === 'active' ? 'on' : ''}" onclick="setBFilter('active')">Active (${activeB.length})</button>
+        <button class="${bFilter === 'archived' ? 'on' : ''}" onclick="setBFilter('archived')">Archived (${archivedB.length})</button>
+      </div>
+      <input id="batchSearchInp" value="${esc(batchQ)}" placeholder="Search batch, subject, area..." oninput="setBatchQ(this.value)" style="margin:0;max-width:230px;padding:6px 11px;font-size:13px">
     </div>
 
     <div class="grid2">
       ${list.map(b => {
-        const cnt = b.member_mode === 'count_only' ? (b.member_count || 0) : ms.filter(m => m.batch_id === b.id).length;
+        const bMs = ms.filter(m => m.batch_id === b.id);
+        const offlineMs = b.member_mode === 'count_only' ? [] : bMs.filter(m => !m.student_id);
+        const cnt = b.member_mode === 'count_only' ? (b.member_count || 0) : bMs.length;
         const held = cs.filter(c => c.batch_id === b.id).length;
         const pct = b.fee_type === 'cycle_12' ? Math.min(100, Math.round(((held % (b.classes_per_cycle || 12)) / (b.classes_per_cycle || 12)) * 100)) : 0;
         return `<div class="bcard">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-              <div class="badges">${tag(b.type)} ${b.level ? tag(b.level) : ''} ${tag(b.visibility)} ${b.status === 'archived' ? tag('archived') : ''}</div>
+              <div class="badges">${tag(b.type)} ${b.level ? tag(b.level) : ''} ${tag(b.visibility)} ${offlineMs.length ? tag(offlineMs.length === 1 && b.type === 'single' ? 'Offline Student' : offlineMs.length + ' Offline', 'warn') : ''} ${b.status === 'archived' ? tag('archived') : ''}</div>
               <div style="text-align:right"><b>${taka(b.default_fee)}</b><div class="muted" style="font-size:11px">${b.fee_type === 'cycle_12' ? (b.classes_per_cycle || 12) + '-Class Cycle' : b.fee_type}</div></div>
             </div>
             <h3 style="margin:10px 0 4px;font-size:16px">${esc(b.name)}</h3>
@@ -520,53 +440,115 @@ async function teacherHome() {
           </div>
           <div class="bcard-foot">
             <button class="link" onclick="go('batch',{id:'${b.id}'})">Open Manage Panel →</button>
+            ${offlineMs.length === 1 ? `<button class="link" style="color:var(--g);font-weight:700" onclick="openLinkOfflineModal('${offlineMs[0].id}',${jsq(offlineMs[0].display_name || b.name)},${jsq(b.name)},'${b.id}',${jsq(offlineMs[0].invite_code || '')})">🔗 Connect / Invite</button>` : ''}
             <button class="link" onclick="openBatchChat('${b.id}')">Batch Chat</button>
           </div>
         </div>`;
-      }).join('') || '<div class="card muted">No batches here yet. Click <b>+ New Tuition / Batch</b> to create one.</div>'}
+      }).join('') || emptyState('📚', bFilter === 'archived' ? 'No archived batches' : 'No active tuitions yet', bFilter === 'archived' ? 'Archived batches and their fee history will appear here.' : 'Create your first single-student tuition or group batch to track schedules, attendance & fees.', bFilter === 'active' ? `<button class="btn sm" onclick="go('newBatch')">+ New Tuition / Batch</button>` : '')}
     </div>
   `);
 }
 
 function newBatchView() {
   shell(`<button class="back" onclick="go('home')">← Back to Batches</button>
-  <div class="card" style="max-width:560px">
-    <h2 style="margin-bottom:14px">New Tuition / Batch</h2>
-    <label>Batch or Student Name</label><input id="nm" placeholder="e.g., HSC-26 Physics Batch A">
-    <div class="row">
-      <div><label>Type</label><select id="ty"><option value="batch">Batch</option><option value="single">Single Student</option></select></div>
-      <div><label>Class Level</label><select id="lv"><option value="6-8">Class 6–8</option><option value="9-10">Class 9–10 (SSC)</option><option value="hsc" selected>HSC (11–12)</option></select></div>
+  <div class="card nb-shell" style="max-width:640px">
+    <div style="margin-bottom:16px">
+      <h2 style="margin:0">✨ New Tuition / Batch</h2>
+      <div class="page-sub">Set up a group batch or 1-to-1 home tuition in under 30 seconds</div>
     </div>
-    <div class="row">
-      <div><label>Member Mode</label><select id="mm"><option value="linked_or_named">Linked / Named Members</option><option value="count_only">Count-Only (Just Number)</option></select></div>
-      <div><label>Fee System</label><select id="ft"><option value="monthly">Monthly</option><option value="cycle_12">Every 12 Held Classes</option><option value="per_class">Per Class</option></select></div>
-    </div>
-    <div class="row">
-      <div><label>Default Fee (৳)</label><input id="fe" type="number" inputmode="numeric" placeholder="2000"></div>
-      <div><label>Visibility</label><select id="vi"><option value="private">Private</option><option value="public">Public (Open Enroll)</option></select></div>
-    </div>
-    <div class="sub-picker">
-      <div class="loc-head">
-        <label style="margin:0">Subjects (Select Multiple · Search English/Bangla)</label>
-        <span class="muted" id="nbSubCount">${nbSelectedSubs.length} selected</span>
+
+    <div class="nb-step">
+      <div class="nb-step-head"><span class="nb-num">1</span><b>Tuition Type &amp; Fee Setup</b></div>
+      <input type="hidden" id="ty" value="batch">
+      <div class="nb-type-grid">
+        <button type="button" class="nb-type-card on" id="nbTypeBatch" onclick="pickNbType('batch')">
+          <span style="font-size:22px">👥</span>
+          <div><b>Group Batch</b><div class="muted" style="font-size:11.5px">Multiple students · Coaching / Batch</div></div>
+        </button>
+        <button type="button" class="nb-type-card" id="nbTypeSingle" onclick="pickNbType('single')">
+          <span style="font-size:22px">👤</span>
+          <div><b>Single Home Tuition</b><div class="muted" style="font-size:11.5px">1-to-1 student · Private tutor</div></div>
+        </button>
       </div>
-      <div id="nbSelChips" class="sub-sel-chips"></div>
-      <div class="row" style="margin-bottom:6px">
-        <input id="nbSubSearch" placeholder="Search Physics, Math, গণিত, ICT..." value="${esc(nbSubQ)}" oninput="filterNbSubs(this.value)" style="margin:0">
-        <select onchange="setNbSubLvl(this.value)" style="flex:0 0 105px;margin:0">
-          <option value="all" ${nbSubLvl === 'all' ? 'selected' : ''}>All</option>
-          <option value="6-8" ${nbSubLvl === '6-8' ? 'selected' : ''}>6–8</option>
-          <option value="9-10" ${nbSubLvl === '9-10' ? 'selected' : ''}>9–10</option>
-          <option value="hsc" ${nbSubLvl === 'hsc' ? 'selected' : ''}>HSC</option>
-        </select>
+      <label id="nmLbl">Batch or Student Name</label>
+      <input id="nm" placeholder="e.g., HSC-26 Physics Batch A">
+      <div class="row">
+        <div><label>Class Level</label><select id="lv"><option value="6-8">Class 6–8</option><option value="9-10">Class 9–10 (SSC)</option><option value="hsc" selected>HSC (11–12)</option></select></div>
+        <div><label>Fee System</label><select id="ft"><option value="monthly">Monthly</option><option value="cycle_12">Every 12 Held Classes</option><option value="per_class">Per Class</option></select></div>
       </div>
-      <div id="nbSubList" class="sub-list"></div>
+      <div class="row">
+        <div>
+          <label>Default Fee (৳)</label>
+          <input id="fe" type="number" inputmode="numeric" placeholder="2000" style="margin-bottom:6px">
+          <div class="fee-presets">
+            ${[1000, 1500, 2000, 3000, 5000].map(a => `<button type="button" class="qr-chip" onclick="setNbFeePreset(${a})">৳${a.toLocaleString()}</button>`).join('')}
+          </div>
+        </div>
+        <div>
+          <label>Visibility</label>
+          <select id="vi"><option value="private">Private (Invite Only)</option><option value="public">Public (Open Enroll)</option></select>
+          <label style="margin-top:8px">Member Mode</label>
+          <select id="mm"><option value="linked_or_named">Linked / Named Members</option><option value="count_only">Count-Only (Just Number)</option></select>
+        </div>
+      </div>
     </div>
-    ${buildLocPicker('nb', prof?.area || '', 'Tuition Area (Division → District → Area)')}
-    <label>Room / House / Online Link (Optional)</label><input id="lo" placeholder="e.g., Road 4, House 12 or Zoom">
-    <button class="btn full" onclick="saveBatch()">Create Tuition / Batch</button>
+
+    <div class="nb-step">
+      <div class="nb-step-head"><span class="nb-num">2</span><b>Subjects &amp; Location</b></div>
+      <div class="sub-picker">
+        <div class="loc-head">
+          <label style="margin:0">Subjects (Select Multiple · Search English/Bangla)</label>
+          <span class="muted" id="nbSubCount">${nbSelectedSubs.length} selected</span>
+        </div>
+        <div id="nbSelChips" class="sub-sel-chips"></div>
+        <div class="row" style="margin-bottom:6px">
+          <input id="nbSubSearch" placeholder="Search Physics, Math, গণিত, ICT..." value="${esc(nbSubQ)}" oninput="filterNbSubs(this.value)" style="margin:0">
+          <select onchange="setNbSubLvl(this.value)" style="flex:0 0 105px;margin:0">
+            <option value="all" ${nbSubLvl === 'all' ? 'selected' : ''}>All</option>
+            <option value="6-8" ${nbSubLvl === '6-8' ? 'selected' : ''}>6–8</option>
+            <option value="9-10" ${nbSubLvl === '9-10' ? 'selected' : ''}>9–10</option>
+            <option value="hsc" ${nbSubLvl === 'hsc' ? 'selected' : ''}>HSC</option>
+          </select>
+        </div>
+        <div id="nbSubList" class="sub-list"></div>
+      </div>
+      ${buildLocPicker('nb', prof?.area || '', 'Tuition Area (Division → District → Area)')}
+      <label>Room / House / Online Link (Optional)</label>
+      <input id="lo" placeholder="e.g., Road 4, House 12 or Zoom">
+    </div>
+
+    <div class="nb-step">
+      <div class="nb-step-head"><span class="nb-num">3</span><b>Connect Students (Optional)</b></div>
+      <div class="sub-picker" style="background:var(--g-soft);border-color:var(--line)">
+        <div class="loc-head">
+          <label style="margin:0;color:var(--g)">Connect Registered Student(s) Directly</label>
+          <span class="muted" id="nbStuCount">${nbLinkedStudents.length} linked</span>
+        </div>
+        <div id="nbStuChips" class="sub-sel-chips"></div>
+        <div class="row" style="margin-bottom:6px">
+          <input id="nbStuQ" placeholder="Search registered student by name or email..." style="margin:0" onkeydown="if(event.key==='Enter')searchNbStudents()">
+          <button type="button" class="btn sm" style="flex:0 0 auto" onclick="searchNbStudents()">Search</button>
+        </div>
+        <div id="nbStuRes"></div>
+        <div class="muted" style="font-size:11.5px;margin-top:4px">Student registered na thakle khali rekhe create koro — offline student poreo add korte parba.</div>
+      </div>
+    </div>
+
+    <button class="btn full" style="padding:12px;font-size:15px" onclick="saveBatch()">✓ Create Tuition / Batch</button>
   </div>`);
-  renderNbSubs();
+  renderNbSubs(); renderNbStuChips();
+}
+function pickNbType(v) {
+  const el = document.getElementById('ty');
+  if (el) el.value = v;
+  document.getElementById('nbTypeBatch')?.classList.toggle('on', v === 'batch');
+  document.getElementById('nbTypeSingle')?.classList.toggle('on', v === 'single');
+  const nm = document.getElementById('nm');
+  if (nm) nm.placeholder = v === 'single' ? 'e.g., Rahim (Class 9 Science)' : 'e.g., HSC-26 Physics Batch A';
+}
+function setNbFeePreset(amt) {
+  const el = document.getElementById('fe');
+  if (el) { el.value = amt; el.focus(); }
 }
 function renderNbSubs() {
   const chipsEl = document.getElementById('nbSelChips');
@@ -596,36 +578,94 @@ function toggleNbSub(id) {
 }
 function filterNbSubs(v) { nbSubQ = v; renderNbSubs(); }
 function setNbSubLvl(l) { nbSubLvl = l; renderNbSubs(); }
+function renderNbStuChips() {
+  const el = document.getElementById('nbStuChips'), cnt = document.getElementById('nbStuCount');
+  if (!el) return;
+  if (cnt) cnt.textContent = nbLinkedStudents.length + ' linked';
+  el.innerHTML = nbLinkedStudents.map(u => `<span class="sub-sel-chip">${esc(u.name)} <button type="button" onclick="removeNbStudent('${u.id}')">×</button></span>`).join('')
+    || '<span class="muted" style="font-size:12px">No registered student selected yet (offline mode if empty).</span>';
+}
+function removeNbStudent(id) { nbLinkedStudents = nbLinkedStudents.filter(x => x.id !== id); renderNbStuChips(); }
+async function searchNbStudents() {
+  const qStr = val('nbStuQ'), box = document.getElementById('nbStuRes');
+  if (!qStr || qStr.length < 2) return toast('Type at least 2 letters of student name or email', 'bad');
+  box.innerHTML = '<div class="muted">Searching...</div>';
+  const { data, error } = await sb.rpc('search_registered_students', { p_q: qStr });
+  if (error) { box.innerHTML = ''; return toast('Run Tuitly_V6_to_V10_AllInOne_Patch.sql in Supabase first', 'bad'); }
+  if (!data || !data.length) { box.innerHTML = '<div class="muted">No registered account found — you can still create by name only.</div>'; return; }
+  box.innerHTML = data.map(u => {
+    const added = nbLinkedStudents.some(x => x.id === u.id);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:5px">
+      <div style="min-width:0"><b style="font-size:13px">${esc(u.name || 'Student')}</b><div class="muted" style="font-size:11px">${esc(u.email_hint)} ${u.area ? '· ' + esc(u.area) : ''}</div></div>
+      <button type="button" class="btn sm ${added ? 'ghost' : ''}" onclick="pickNbStudent('${u.id}',${jsq(u.name || 'Student')})">${added ? 'Added ✓' : '+ Connect'}</button>
+    </div>`;
+  }).join('');
+}
+function pickNbStudent(id, name) {
+  if (!nbLinkedStudents.some(x => x.id === id)) nbLinkedStudents.push({ id, name });
+  if (!val('nm') && val('ty') === 'single') document.getElementById('nm').value = name;
+  renderNbStuChips();
+  toast('Connected: ' + name, 'ok');
+}
 
 async function saveBatch() {
   if (!val('nm')) return toast('Enter a batch or student name', 'bad');
+  if (flagOn('pro_limits') && !prof?.is_developer) {
+    const { count } = await sb.from('batches').select('id', { count: 'exact', head: true }).eq('teacher_id', me.id).neq('status', 'archived');
+    if ((count || 0) >= freeBatchLimit) return toast(`Free tier limit reached (${freeBatchLimit} active batches). Archive an old batch or upgrade to Pro.`, 'bad');
+  }
   const mm = val('mm');
   const b = await q(sb.from('batches').insert({
     teacher_id: me.id, name: val('nm'), type: val('ty'), level: val('lv'),
     member_mode: mm, member_count: mm === 'count_only' ? 1 : 0,
     subject_ids: [...nbSelectedSubs], default_fee: +val('fe') || 0, fee_type: val('ft'), visibility: val('vi'), location: [val('lo'), readLocPicker('nb')].filter(Boolean).join(' · ') || null
   }).select().single());
-  nbSelectedSubs = []; nbSubQ = ''; toast('Created ' + b.name, 'ok');
+  if (b.member_mode !== 'count_only') {
+    if (nbLinkedStudents.length) {
+      await q(sb.from('batch_members').insert(nbLinkedStudents.map(u => ({
+        batch_id: b.id, member_type: 'linked', student_id: u.id, display_name: u.name, fee_amount: b.default_fee || 0
+      }))));
+      await sb.from('notifications').insert(nbLinkedStudents.map(u => ({
+        user_id: u.id, title: 'Connected to Tuition!', body: (prof?.name || 'Your teacher') + ' connected you to "' + b.name + '"', type: 'enroll', ref_id: b.id
+      })));
+    } else if (b.type === 'single') {
+      await q(sb.from('batch_members').insert({
+        batch_id: b.id, member_type: 'named', student_id: null, display_name: b.name, fee_amount: b.default_fee || 0
+      }));
+    }
+  }
+  nbSelectedSubs = []; nbSubQ = ''; nbLinkedStudents = [];
+  toast('Created ' + b.name, 'ok');
   go('batch', { id: b.id });
 }
 
 async function batchView() {
   const b = await q(sb.from('batches').select('*').eq('id', view.id).single());
-  const body = tab === 'members' ? await membersTab(b) : tab === 'classes' ? await classesTab(b) : await feesTab(b);
+  if ((tab === 'exams' && !flagOn('exam_marks')) || (tab === 'homework' && !flagOn('homework_tracker')) || (tab === 'syllabus' && !flagOn('syllabus_tracker'))) tab = 'members';
+  const body = tab === 'members' ? await membersTab(b)
+    : tab === 'classes' ? await classesTab(b)
+    : tab === 'exams' ? await examsTabView(sb, q, b, allSubs)
+    : tab === 'homework' ? await homeworkTabView(sb, q, b)
+    : tab === 'syllabus' ? await syllabusTabView(sb, b)
+    : await feesTab(b);
   shell(`<button class="back" onclick="go('home')">← Back to Batches</button>
   <div class="card">
     <div class="page-head" style="margin-bottom:4px">
       <div>
         <h2>${esc(b.name)}</h2>
         <div class="badges" style="margin-top:6px">${tag(b.type)} ${b.level ? tag(b.level) : ''} ${tag(b.visibility)} ${tag(b.fee_type)} ${b.status === 'archived' ? tag('archived') : ''}</div>
+        <div class="muted" style="font-size:12.5px;margin-top:5px">💳 Default Fee: <b>${taka(b.default_fee)}</b>${b.location ? ' · 📍 ' + esc(b.location) : ''}</div>
       </div>
       <div class="badges">
+        ${b.type === 'single' ? `<button class="btn sm" onclick="convertToBatchModal('${b.id}')">👥 Convert to Batch</button>` : ''}
+        <button class="btn sm ghost" onclick="openInviteByMsgModal('${b.id}',${jsq(b.name)})">📩 Invite in Msg</button>
+        <button class="btn sm ghost" onclick="editBatchModal('${b.id}')">✏️ Edit</button>
         <button class="btn sm ghost" onclick="openBatchChat('${b.id}')">Batch Chat</button>
         <button class="btn sm ghost" onclick="toggleBatchArchive('${b.id}','${b.status}')">${b.status === 'archived' ? 'Reopen' : 'Archive'}</button>
         <button class="btn sm danger" onclick="deleteBatchPerm('${b.id}')">Delete</button>
       </div>
     </div>
-    <div class="tabs">${['members', 'classes', 'fees'].map(t => `<button class="${t === tab ? 'on' : ''}" onclick="setTab('${t}')">${t}</button>`).join('')}</div>
+    <div class="tabs">${['members', 'classes', 'fees', ...(flagOn('exam_marks') ? ['exams'] : []), ...(flagOn('homework_tracker') ? ['homework'] : []), ...(flagOn('syllabus_tracker') ? ['syllabus'] : [])].map(x => `<button class="${x === tab ? 'on' : ''}" onclick="setTab('${x}')">${esc(t(x))}</button>`).join('')}</div>
     ${body}
   </div>`);
 }
@@ -647,7 +687,7 @@ async function deleteBatchPerm(id) {
 
 async function membersTab(b) {
   if (b.member_mode === 'count_only') {
-    return `<div class="card" style="background:#F8FAFC">
+    return `<div class="card" style="background:var(--bg)">
       <div class="row">
         <div><b>Count-Only Mode</b><div class="muted">Expected total: <b>${taka((+b.default_fee || 0) * (+b.member_count || 0))}</b></div></div>
         <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px">
@@ -660,26 +700,39 @@ async function membersTab(b) {
   }
   const ms = await q(sb.from('batch_members').select('*').eq('batch_id', b.id).eq('status', 'active').order('joined_at'));
   return `<div class="grid2" style="margin-bottom:12px">
-    <div class="card" style="margin:0;background:#F0FDF4;border-color:#BBF7D0">
+    <div class="card" style="margin:0;background:var(--g-soft);border-color:var(--line)">
       <label style="color:var(--g)">1. Add Registered Tuitly Student (Direct)</label>
       <div class="row"><input id="stuSearch" placeholder="Search by name or email..." style="margin:0" onkeydown="if(event.key==='Enter')searchRegStudents('${b.id}',${+b.default_fee || 0})"><button class="btn sm" style="flex:0 0 auto" onclick="searchRegStudents('${b.id}',${+b.default_fee || 0})">Search</button></div>
       <div id="stuSearchRes" style="margin-top:8px"></div>
     </div>
-    <div class="card" style="margin:0;background:#F8FAFC">
+    <div class="card" style="margin:0;background:var(--bg)">
       <label>2. Add Offline Student (By Name + Invite Code)</label>
       <div class="row"><input id="mn" placeholder="Student name"><input id="mp" placeholder="Phone (optional)" inputmode="tel"></div>
       <div class="row"><input id="mf" type="number" inputmode="numeric" placeholder="Fee (blank = ${taka(b.default_fee)})" style="margin:0"><button class="btn sm" style="flex:0 0 auto" onclick="addMember('${b.id}')">+ Add Offline</button></div>
     </div>
   </div>
-  <p class="muted" style="margin:6px 0 10px">${ms.length} active student(s). Registered students appear automatically in their app; offline students can join anytime using their Invite Code.</p>
+  ${b.type === 'single' && ms.length >= 2 ? `<div class="banner" style="margin:8px 0 12px">
+    <div><b>Now ${ms.length} students in this Single Tuition!</b><div class="muted">Convert it to a Group Batch to rename it, set seats, or open public join requests — all past records stay safe.</div></div>
+    <button class="btn sm" onclick="convertToBatchModal('${b.id}')">👥 Convert to Batch</button>
+  </div>` : ''}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 12px;font-size:12.5px">
+    <span class="tag">${ms.length} Active Member${ms.length === 1 ? '' : 's'}</span>
+    <span class="tag ok">✓ ${ms.filter(x => x.student_id).length} Registered</span>
+    <span class="tag warn">🟠 ${ms.filter(x => !x.student_id).length} Unregistered (Offline)</span>
+    <span class="muted">Offline student pore register korle "Connect / Invite" diye ager history shoho adjust korte parba.</span>
+  </div>
   <div class="grid2">${ms.map(m => {
-    const shareWa = m.member_type === 'named' ? wa(m.phone || '', `Assalamu Alaikum! Tuitly-te "${b.name}" batch-e join korar jonno ei Invite Code-ta use koro: ${m.invite_code} (Tuitly -> My Classes -> Join Batch). Link: https://rajansaha1025-oss.github.io/tuitly/`) : '';
-    return `<div class="card" style="margin:0">
-      <div class="badges"><b>${esc(m.display_name)}</b>${tag(m.member_type)}${b.cr_user_id && m.student_id === b.cr_user_id ? tag('CR', 'cr') : ''}</div>
-      <div class="muted" style="margin-top:4px">${esc(m.phone || 'No phone')} · ${taka(m.fee_amount ?? b.default_fee)}${m.member_type === 'named' ? ` · Code: <code>${esc(m.invite_code)}</code>` : ''}</div>
-      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        ${m.member_type === 'named' ? `<button class="btn sm ghost" onclick="copyCode('${esc(m.invite_code)}')">📋 Copy Code</button>` : ''}
+    const isOffline = !m.student_id;
+    const shareWa = isOffline ? wa(m.phone || '', `Assalamu Alaikum! Tuitly-te "${b.name}" batch-e join korar jonno ei Invite Code-ta use koro: ${m.invite_code} (Tuitly -> My Classes -> Join Batch). Link: https://rajansaha1025-oss.github.io/tuitly/`) : '';
+    return `<div class="card" style="margin:0;${isOffline ? 'border-left:3px solid #D97706' : 'border-left:3px solid var(--g)'}">
+      <div class="badges"><b>${esc(m.display_name)}</b>${isOffline ? tag('Offline · Not Linked', 'warn') : tag('✓ Account Linked', 'ok')}${b.cr_user_id && m.student_id === b.cr_user_id ? tag('CR', 'cr') : ''}</div>
+      <div class="muted" style="margin-top:4px">${esc(m.phone || 'No phone')} · ${taka(m.fee_amount ?? b.default_fee)}${isOffline ? ` · Code: <code>${esc(m.invite_code)}</code>` : ''}</div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        ${isOffline ? `<button class="btn sm" onclick="openLinkOfflineModal('${m.id}',${jsq(m.display_name || 'Student')},${jsq(b.name)},'${b.id}',${jsq(m.invite_code || '')})">🔗 Connect / Invite</button>` : ''}
+        ${isOffline ? `<button class="btn sm ghost" onclick="copyCode(${jsq(m.invite_code)})">📋 Code</button>` : ''}
         ${shareWa ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(shareWa)}">Share Code</a>` : ''}
+        <button class="link" onclick="editMemberFee('${m.id}',${jsq(m.display_name || 'Student')},${m.fee_amount ?? b.default_fee ?? 0})">✏️ Edit Fee</button>
+        ${flagOn('guardian_link') ? `<button class="link" onclick="onOpenGuardianLink('${m.id}',${jsq(m.display_name || 'Student')},${jsq(m.phone || '')},${jsq(b.name)})">👨‍👩‍👧 Guardian Link</button>` : ''}
         ${m.student_id ? `<button class="link" onclick="setCR('${b.id}','${b.cr_user_id === m.student_id ? '' : m.student_id}')">${b.cr_user_id === m.student_id ? 'Remove CR' : 'Make CR'}</button>` : ''}
         <button class="link" onclick="leaveMember('${m.id}')">Remove (Keep History)</button>
         <button class="link" style="color:var(--bad)" onclick="deleteMemberPerm('${m.id}')">Delete</button>
@@ -689,6 +742,14 @@ async function membersTab(b) {
 }
 async function setCount(bid, c) { await q(sb.from('batches').update({ member_count: c }).eq('id', bid)); draw(); }
 async function setCR(bid, uid) { await q(sb.from('batches').update({ cr_user_id: uid || null }).eq('id', bid)); toast(uid ? 'CR assigned' : 'CR removed', 'ok'); draw(); }
+async function editMemberFee(mid, mname, curFee) {
+  const r = await ask('Edit Individual Fee — ' + mname, [
+    { name: 'f', type: 'number', label: 'Monthly / Cycle Fee for ' + mname + ' (৳)', value: curFee || 0 }
+  ], 'Save Fee');
+  if (!r) return;
+  await q(sb.from('batch_members').update({ fee_amount: +r.f || 0 }).eq('id', mid));
+  toast(mname + '-er fee updated!', 'ok'); draw();
+}
 async function addMember(bid) {
   if (!val('mn')) return toast('Enter the student name', 'bad');
   await q(sb.from('batch_members').insert({ batch_id: bid, member_type: 'named', display_name: val('mn'), phone: val('mp') || null, fee_amount: val('mf') === '' ? null : +val('mf') }));
@@ -711,9 +772,12 @@ async function searchRegStudents(bid, defFee) {
   const { data, error } = await sb.rpc('search_registered_students', { p_q: qStr });
   if (error) { box.innerHTML = ''; return toast('Run Tuitly_V6_Patch.sql in Supabase first', 'bad'); }
   if (!data || !data.length) { box.innerHTML = '<div class="muted">No registered Tuitly user found. Add them as Offline Student instead.</div>'; return; }
-  box.innerHTML = data.map(u => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:5px">
+  box.innerHTML = data.map(u => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:5px">
     <div style="min-width:0"><b style="font-size:13px">${esc(u.name || 'User')}</b><div class="muted" style="font-size:11px">${esc(u.email_hint)} ${u.area ? '· ' + esc(u.area) : ''}</div></div>
-    <button class="btn sm" onclick="addLinkedStudent('${bid}','${u.id}','${esc(u.name || 'Student')}',${defFee})">+ Add</button>
+    <div style="display:flex;gap:5px;flex:0 0 auto">
+      <button class="btn sm" onclick="addLinkedStudent('${bid}','${u.id}',${jsq(u.name || 'Student')},${defFee})">+ Add</button>
+      <button class="btn sm ghost" onclick="sendChatInvite('${bid}','${u.id}',${jsq(u.name || 'Student')},'')">📩 Invite</button>
+    </div>
   </div>`).join('');
 }
 async function addLinkedStudent(bid, sid, sname, defFee) {
@@ -730,53 +794,478 @@ async function deleteMemberPerm(id) {
   toast('Student deleted permanently'); draw();
 }
 
+async function openLinkOfflineModal(memberId, offlineName, batchName, batchId = '', inviteCode = '') {
+  const m = document.createElement('div');
+  m.className = 'modal';
+  m.innerHTML = `<div class="sheet" style="max-width:520px;width:100%">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <h3 style="margin:0">🔗 Connect Registered Account</h3>
+      <button class="link" style="padding:0;font-size:18px" data-close>✕</button>
+    </div>
+    <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;color:#14532D">
+      <b>Offline Record:</b> ${esc(offlineName)} (${esc(batchName)})<br>
+      <span style="opacity:.9">✓ Past schedule, attendance &amp; fee records will stay 100% intact and automatically sync to this student's Tuitly app.</span>
+    </div>
+    <label>Search Registered Tuitly Student (Name, Email, School or Area)</label>
+    <div class="row" style="margin-bottom:10px">
+      <input id="linkStuQ" value="${esc(offlineName)}" placeholder="Type student name or email..." style="margin:0">
+      <button class="btn sm" style="flex:0 0 auto" id="linkStuBtn">Search</button>
+    </div>
+    <div id="linkStuRes" style="max-height:280px;overflow-y:auto"><div class="muted">Searching matching accounts...</div></div>
+    <button class="btn ghost full" style="margin-top:12px" data-close>Cancel</button>
+  </div>`;
+  document.body.appendChild(m);
+
+  const qInput = m.querySelector('#linkStuQ');
+  const resBox = m.querySelector('#linkStuRes');
+  const runSearch = async () => {
+    const qStr = (qInput.value || '').trim();
+    resBox.innerHTML = '<div class="muted">Searching...</div>';
+    let rows = [];
+    const r1 = await sb.rpc('search_linkable_accounts', { p_q: qStr });
+    if (!r1.error) {
+      rows = r1.data || [];
+    } else if (qStr.length >= 2) {
+      const r2 = await sb.rpc('search_registered_students', { p_q: qStr });
+      if (r2.error) { resBox.innerHTML = '<div class="muted" style="color:var(--bad)">Run Tuitly_V6_to_V12_AllInOne_Patch.sql in Supabase first.</div>'; return; }
+      rows = r2.data || [];
+    } else {
+      resBox.innerHTML = '<div class="muted">Type at least 2 letters to search.</div>'; return;
+    }
+    if (!rows.length) {
+      resBox.innerHTML = `<div class="muted" style="padding:10px 0">No matching registered Tuitly account found for "${esc(qStr)}". Try searching by email or ask the student to sign up on Tuitly first.</div>`;
+      return;
+    }
+    resBox.innerHTML = rows.map(u => {
+      const ini = (u.name || 'S').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+      const av = u.photo_url
+        ? `<img src="${esc(u.photo_url)}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;flex:0 0 38px;border:1px solid var(--line)">`
+        : `<div style="width:38px;height:38px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:0 0 38px">${esc(ini)}</div>`;
+      const meta = [u.class_level, u.institute, u.area, u.email_hint].filter(Boolean).join(' · ');
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:7px">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          ${av}
+          <div style="min-width:0">
+            <b style="font-size:13.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.name || 'Student')}</b>
+            <div class="muted" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(meta || 'Tuitly User')}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:5px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn sm" data-link-uid="${u.id}" data-link-name="${esc(u.name || 'Student')}">Connect &amp; Sync</button>
+          ${batchId ? `<button class="btn sm ghost" data-inv-uid="${u.id}" data-inv-name="${esc(u.name || 'Student')}" title="Send interactive Join Invitation in Tuitly Chat">📩 Invite in Msg</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+  };
+
+  m.querySelector('#linkStuBtn').onclick = runSearch;
+  qInput.onkeydown = e => { if (e.key === 'Enter') runSearch(); };
+  m.onclick = async e => {
+    if (e.target === m || e.target.dataset.close !== undefined) { m.remove(); return; }
+    const btn = e.target.closest('[data-link-uid]');
+    if (btn) {
+      const sid = btn.dataset.linkUid;
+      const sname = btn.dataset.linkName;
+      const ok = await ask('Connect & Sync Account?', [
+        { type: 'note', label: `Connect offline student "${offlineName}" to registered account "${sname}" in "${batchName}"? All existing schedule, attendance & fee history will stay preserved and sync immediately.` }
+      ], 'Connect & Sync');
+      if (!ok) return;
+      const { error } = await sb.rpc('link_offline_member', { p_member_id: memberId, p_student_id: sid });
+      if (error) return toast(error.message.includes('function') ? 'Run Tuitly_V6_to_V12_AllInOne_Patch.sql in Supabase first' : error.message, 'bad');
+      m.remove();
+      toast(sname + ' connected & all history synced!', 'ok');
+      draw();
+    }
+    const invBtn = e.target.closest('[data-inv-uid]');
+    if (invBtn && batchId) {
+      const sid = invBtn.dataset.invUid;
+      const sname = invBtn.dataset.invName;
+      m.remove();
+      await sendChatInvite(batchId, sid, sname, inviteCode, batchName);
+    }
+  };
+  runSearch();
+}
+
+async function openInviteByMsgModal(batchId, batchName) {
+  const m = document.createElement('div');
+  m.className = 'modal';
+  m.innerHTML = `<div class="sheet" style="max-width:520px;width:100%">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <h3 style="margin:0">📩 Invite Student via In-App Message</h3>
+      <button class="link" style="padding:0;font-size:18px" data-close>✕</button>
+    </div>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px">Send an interactive Join Invitation card for <b>${esc(batchName)}</b> directly to any registered student's Tuitly chat.</p>
+    <label>Search Registered Student (Name, Email, School or Area)</label>
+    <div class="row" style="margin-bottom:10px">
+      <input id="invMsgQ" placeholder="Type student name or email..." style="margin:0">
+      <button class="btn sm" style="flex:0 0 auto" id="invMsgBtn">Search</button>
+    </div>
+    <div id="invMsgRes" style="max-height:280px;overflow-y:auto"><div class="muted">Type a student name or click Search to browse registered accounts.</div></div>
+    <button class="btn ghost full" style="margin-top:12px" data-close>Close</button>
+  </div>`;
+  document.body.appendChild(m);
+  const qInput = m.querySelector('#invMsgQ');
+  const resBox = m.querySelector('#invMsgRes');
+  const runSearch = async () => {
+    const qStr = (qInput.value || '').trim();
+    resBox.innerHTML = '<div class="muted">Searching...</div>';
+    let rows = [];
+    const r1 = await sb.rpc('search_linkable_accounts', { p_q: qStr });
+    if (!r1.error) rows = r1.data || [];
+    else if (qStr.length >= 2) {
+      const r2 = await sb.rpc('search_registered_students', { p_q: qStr });
+      rows = r2.data || [];
+    }
+    if (!rows.length) { resBox.innerHTML = '<div class="muted" style="padding:10px 0">No matching registered student found.</div>'; return; }
+    resBox.innerHTML = rows.map(u => {
+      const ini = (u.name || 'S').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+      const av = u.photo_url
+        ? `<img src="${esc(u.photo_url)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex:0 0 36px;border:1px solid var(--line)">`
+        : `<div style="width:36px;height:36px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex:0 0 36px">${esc(ini)}</div>`;
+      const meta = [u.class_level, u.institute, u.area, u.email_hint].filter(Boolean).join(' · ');
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:7px">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">${av}<div style="min-width:0"><b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.name || 'Student')}</b><div class="muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(meta || 'Tuitly User')}</div></div></div>
+        <button class="btn sm" style="flex:0 0 auto" data-send-uid="${u.id}" data-send-name="${esc(u.name || 'Student')}">📩 Send Invite</button>
+      </div>`;
+    }).join('');
+  };
+  m.querySelector('#invMsgBtn').onclick = runSearch;
+  qInput.onkeydown = e => { if (e.key === 'Enter') runSearch(); };
+  m.onclick = async e => {
+    if (e.target === m || e.target.dataset.close !== undefined) { m.remove(); return; }
+    const btn = e.target.closest('[data-send-uid]');
+    if (btn) {
+      const sid = btn.dataset.sendUid;
+      const sname = btn.dataset.sendName;
+      m.remove();
+      await sendChatInvite(batchId, sid, sname, '', batchName);
+    }
+  };
+  runSearch();
+}
+
+async function sendChatInvite(batchId, studentId, studentName, inviteCode = '', batchName = '') {
+  if (!batchName) {
+    const b = await q(sb.from('batches').select('name').eq('id', batchId).single());
+    batchName = b?.name || 'Tuition';
+  }
+  const r = await ask('Send Chat Invite to ' + studentName, [
+    { name: 'note', label: 'Message (optional)', value: `Assalamu Alaikum ${studentName}! "${batchName}"-e join korar jonno niche "Accept & Join" click koro.` }
+  ], '📩 Send Invite');
+  if (!r) return;
+  const rid = await q(sb.rpc('open_direct_chat', { p_other: studentId }));
+  const safeName = String(batchName).replace(/[|\]\[]/g, ' ').trim();
+  const payload = `[TUITLY_INVITE|${batchId}|${inviteCode || ''}|${safeName}] ${r.note || 'Join this tuition on Tuitly!'}`;
+  await q(sb.from('messages').insert({ room_id: rid, sender_id: me.id, msg_type: 'text', body: payload }));
+  toast('Invite sent to ' + studentName + ' in chat!', 'ok');
+  go('chat', { id: rid });
+}
+
+async function acceptChatInvite(batchId, inviteCode, batchName) {
+  const { error } = await sb.rpc('accept_chat_invite', { p_batch_id: batchId, p_code: inviteCode || null });
+  if (error) {
+    if (inviteCode && error.message.includes('function')) {
+      const r2 = await sb.rpc('redeem_invite', { p_code: inviteCode });
+      if (r2.error) return toast(r2.error.message, 'bad');
+    } else {
+      return toast(error.message.includes('function') ? 'Teacher needs to run Tuitly_V6_to_V13_AllInOne_Patch.sql in Supabase' : error.message, 'bad');
+    }
+  }
+  toast('Joined "' + batchName + '"! Schedule & fee history synced.', 'ok');
+  if (mode !== 'student') { mode = 'student'; localStorage.setItem('tuitly_mode', 'student'); }
+  go('home');
+}
+
+async function convertToBatchModal(bid) {
+  const b = await q(sb.from('batches').select('*').eq('id', bid).single());
+  const r = await ask('Convert Single Tuition → Group Batch', [
+    { type: 'note', label: 'All existing student(s), class schedules, attendance, chat & fee history will stay 100% intact.' },
+    { name: 'nm', label: 'New Batch Name', value: b.name.toLowerCase().includes('batch') ? b.name : (b.name + ' Batch') },
+    { name: 'vis', type: 'select', label: 'Visibility', value: b.visibility || 'private', options: [['private', 'Private (Invite / Teacher Add Only)'], ['public', 'Public (Students Can Find & Request to Join)']] },
+    { name: 'sl', type: 'number', label: 'Seat Limit (optional)', value: b.seat_limit || '', placeholder: 'e.g., 10' },
+    { name: 'df', type: 'number', label: 'Default Monthly/Cycle Fee (৳)', value: b.default_fee || 0 }
+  ], '👥 Convert to Batch');
+  if (!r || !r.nm) return;
+  await q(sb.from('batches').update({
+    type: 'batch',
+    name: r.nm.trim(),
+    visibility: r.vis || 'private',
+    seat_limit: r.sl ? +r.sl : null,
+    default_fee: +r.df || 0
+  }).eq('id', bid));
+  toast('Converted to Group Batch! You can now add more students.', 'ok');
+  draw();
+}
+
+async function editBatchModal(bid) {
+  const b = await q(sb.from('batches').select('*').eq('id', bid).single());
+  const r = await ask('Edit Tuition / Batch Details', [
+    { name: 'nm', label: 'Tuition / Batch Name', value: b.name || '' },
+    { name: 'ty', type: 'select', label: 'Type', value: b.type || 'batch', options: [['single', 'Single Student Tuition'], ['batch', 'Group Batch']] },
+    { name: 'vis', type: 'select', label: 'Visibility', value: b.visibility || 'private', options: [['private', 'Private (Invite Only)'], ['public', 'Public (Listed in Explore)']] },
+    { name: 'df', type: 'number', label: 'Default Fee (৳)', value: b.default_fee || 0 },
+    { name: 'sl', type: 'number', label: 'Seat Limit (optional)', value: b.seat_limit || '' },
+    { name: 'loc', label: 'Location / Area', value: b.location || '' }
+  ], 'Save Changes');
+  if (!r || !r.nm) return;
+  await q(sb.from('batches').update({
+    name: r.nm.trim(),
+    type: r.ty || b.type,
+    visibility: r.vis || b.visibility,
+    default_fee: +r.df || 0,
+    seat_limit: r.sl ? +r.sl : null,
+    location: (r.loc || '').trim() || null
+  }).eq('id', bid));
+  toast('Tuition / Batch details updated!', 'ok');
+  draw();
+}
+
+/* ===================== SCHEDULE: weekly routine · calendar · class log (V17) ===================== */
+let schedWeek = null, schedMonth = null, lastSchedReport = '';
+const ensuredBatches = new Set();
+const sfmt = { fmtDate, hmRange };
+
+async function loadSessionLinks(list) {
+  const movedTo = {}, movedFrom = {};
+  const tIds = [...new Set(list.filter(s => s.rescheduled_to_session_id).map(s => s.rescheduled_to_session_id))];
+  const mIds = list.filter(s => s.is_makeup).map(s => s.id);
+  const [targets, origins] = await Promise.all([
+    tIds.length ? q(sb.from('class_sessions').select('id,session_date,start_time,end_time').in('id', tIds)) : [],
+    mIds.length ? q(sb.from('class_sessions').select('id,session_date,rescheduled_to_session_id').in('rescheduled_to_session_id', mIds)) : []
+  ]);
+  const tById = Object.fromEntries(targets.map(t => [t.id, t]));
+  list.forEach(s => { if (s.rescheduled_to_session_id && tById[s.rescheduled_to_session_id]) movedTo[s.id] = tById[s.rescheduled_to_session_id]; });
+  origins.forEach(o => { movedFrom[o.rescheduled_to_session_id] = o; });
+  return { movedTo, movedFrom };
+}
+
+function sessionCard(s, o = {}) {
+  const m = STATUS_META[s.status] || STATUS_META.scheduled;
+  const overdue = isOverdue(s, today());
+  const desc = describeSession(s, o.links, sfmt);
+  const acts = [];
+  if (o.canAct && s.status === 'scheduled') acts.push(
+    `<button class="btn sm" onclick="markHeld('${s.id}')">✅ Held</button>`,
+    `<button class="btn sm gold" onclick="postponeClass('${s.id}')">🔁 Postpone</button>`,
+    `<button class="btn sm ghost" onclick="cancelClass('${s.id}')">🚫 Class Off</button>`,
+    `<button class="btn sm ghost" onclick="markMissed('${s.id}')">⚠️ Missed</button>`);
+  if (o.attendanceBatch && ['scheduled', 'held', 'missed'].includes(s.status))
+    acts.push(`<button class="btn sm ghost" onclick="openAttendance('${s.id}','${o.attendanceBatch}')">Attendance</button>`);
+  if (o.canAct && s.status !== 'scheduled') acts.push(`<button class="btn sm ghost" onclick="reopenClass('${s.id}')">↩ Undo</button>`);
+  return `<div class="card sess ${overdue ? 'overdue' : s.status}" style="margin:0">
+    <div class="badges"><b>${fmtDate(s.session_date)}</b>${overdue ? tag('Needs update', 'rescheduled') : tag(m.label, m.cls)}${s.is_makeup ? tag('makeup') : ''}</div>
+    <div class="sess-time">${hmRange(s.start_time, s.end_time)}</div>
+    <div class="muted">${o.batchName ? `<b>${esc(o.batchName)}</b> · ` : ''}${esc(s.subjects?.name_en || 'General')}${s.place ? ' · ' + esc(s.place) : ''}</div>
+    ${desc ? `<div class="sess-note">${esc(desc)}</div>` : ''}
+    ${overdue ? '<div class="sess-note warn">⏰ Date has passed — mark it Held / Postponed / Class Off / Missed so your records stay accurate.</div>' : ''}
+    ${acts.length ? `<div class="sess-acts">${acts.join('')}</div>` : ''}
+  </div>`;
+}
+
 async function classesTab(b) {
-  const [sc, ss, subs] = await Promise.all([
+  const canAct = b.teacher_id === me.id;
+  if (canAct && !ensuredBatches.has(b.id)) {
+    ensuredBatches.add(b.id);
+    await sb.rpc('ensure_sessions', { p_batch: b.id, p_days: 30 }); // keeps the next 30 days generated; ignored if patch not run yet
+  }
+  const todayIso = today();
+  const wk = schedWeek || weekStartIso(todayIso), wkEnd = addDaysIso(wk, 6);
+  const ym = schedMonth || monthKey(todayIso);
+  const [mFrom, mTo] = monthBounds(ym);
+  const from = mFrom < wk ? mFrom : wk, to = mTo > wkEnd ? mTo : wkEnd;
+  const [sc, ss, late, subs] = await Promise.all([
     q(sb.from('schedules').select('*,subjects(name_en)').eq('batch_id', b.id).eq('is_active', true)),
-    q(sb.from('class_sessions').select('*,subjects(name_en)').eq('batch_id', b.id).gte('session_date', addDays(-7)).order('session_date').order('start_time').limit(40)),
+    q(sb.from('class_sessions').select('*,subjects(name_en)').eq('batch_id', b.id).gte('session_date', from).lte('session_date', to).order('session_date').order('start_time')),
+    q(sb.from('class_sessions').select('*,subjects(name_en)').eq('batch_id', b.id).eq('status', 'scheduled').lt('session_date', todayIso).order('session_date').limit(15)),
     q(sb.from('subjects').select('id,name_en,name_bn,level').eq('is_active', true).order('level').order('sort_order'))
   ]);
-  return `<div class="card" style="background:#F8FAFC">
-    <label>Weekly Routine</label>
-    <div class="days">${DAYS.map((d, i) => `<label><input type="checkbox" name="dw" value="${i}">${d}</label>`).join('')}</div>
-    <select id="rj"><option value="">Subject (optional)</option>${subs.map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
-    <div class="row"><div><label>Start Time</label><input id="rs" type="time"></div><div><label>End Time</label><input id="re" type="time"></div></div>
-    <input id="rp" placeholder="Place (home address, room, or online link)" value="${esc(b.location || '')}">
-    <button class="btn full" onclick="addRoutine('${b.id}')">Save Routine &amp; Create Next 30 Days</button>
+  const links = await loadSessionLinks([...ss, ...late]);
+  const card = s => sessionCard(s, { links, canAct, attendanceBatch: b.member_mode !== 'count_only' ? b.id : '' });
+  const routine = weeklyRoutine(sc);
+  const monthSessions = ss.filter(s => s.session_date >= mFrom && s.session_date <= mTo);
+  const sum = summarize(monthSessions, todayIso);
+  lastSchedReport = monthReportText(b.name, ym, sum);
+  const lateIds = new Set(late.map(s => s.id));
+
+  return `
+  ${late.length ? `<div class="banner" style="background:#FEF2F2;border-color:#FECACA;flex-direction:column;align-items:stretch">
+    <b>⏰ ${late.length} past class${late.length > 1 ? 'es are' : ' is'} not updated yet</b>
+    <div class="muted">Mark what happened so attendance, fees and the class log stay correct.</div>
+    <div class="grid2" style="margin-top:8px">${late.map(card).join('')}</div></div>` : ''}
+
+  <div class="card">
+    <div class="loc-head"><h3 style="margin:0">📅 Standard Weekly Routine</h3><span class="tag">${classesPerWeek(sc)} class${classesPerWeek(sc) === 1 ? '' : 'es'} / week</span></div>
+    <div class="muted" style="margin:2px 0 10px">The fixed weekly plan. Week runs Saturday → Friday.</div>
+    ${routine.map(d => `<div class="rrow"><b class="rday">${DAYS[d.dow]}</b><div class="rslots">${d.items.length
+      ? d.items.map(i => `<span class="rchip">${hmRange(i.start, i.end)}${i.subject ? ' · ' + esc(i.subject) : ''}${canAct ? `<button type="button" class="link" aria-label="Remove slot" onclick="deleteRoutine('${i.id}')">✕</button>` : ''}</span>`).join('')
+      : '<span class="muted">— no class</span>'}</div></div>`).join('')}
   </div>
-  ${sc.map(s => `<div class="muted" style="margin:6px 0"><b>Routine:</b> ${s.days_of_week.map(d => DAYS[d]).join(', ')} · ${hmRange(s.start_time, s.end_time)} · ${esc(s.subjects?.name_en || '')} ${esc(s.place || '')}</div>`).join('')}
-  <h3>Upcoming &amp; Recent Classes</h3>
-  <div class="grid2">${ss.map(s => `<div class="card" style="margin:0">
-    <div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}${s.is_makeup ? tag('makeup') : ''}</div>
-    <div style="font-weight:700;font-size:13.5px;color:var(--g);margin-top:4px">${hmRange(s.start_time, s.end_time)}</div>
-    <div class="muted">${esc(s.subjects?.name_en || 'General')} ${s.place ? '· ' + esc(s.place) : ''}</div>
-    <div style="margin-top:8px">
-      ${s.status === 'scheduled' ? `<button class="btn sm" onclick="markHeld('${s.id}')">Mark Held</button> <button class="btn sm gold" onclick="markMissed('${s.id}')">Missed / Makeup</button>` : ''}
-      ${b.member_mode !== 'count_only' ? `<button class="btn sm ghost" onclick="openAttendance('${s.id}','${b.id}')">Attendance</button>` : ''}
+
+  ${canAct ? `<details class="card" style="background:var(--bg)"><summary style="cursor:pointer;font-weight:700;color:var(--g)">＋ Add / Change Weekly Routine</summary>
+    <div class="loc-head" style="margin-top:10px">
+      <label style="margin:0">Pick days, then set each day's own time</label>
+      <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">+ Add Specific Date Class</button>${flagOn('attendance_register') && b.member_mode !== 'count_only' ? ` <button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
     </div>
-  </div>`).join('') || '<p class="muted">No classes yet. Save a routine above.</p>'}</div>`;
+    <div class="days">${WEEK_ORDER.map(i => `<label><input type="checkbox" name="dw" value="${i}" onchange="renderDayTimeRows()">${DAYS[i]}</label>`).join('')}</div>
+    <div id="dayTimeRows" style="margin-bottom:8px"></div>
+    <select id="rj"><option value="">Subject (optional)</option>${subs.map(s => `<option value="${s.id}">[${esc(s.level.toUpperCase())}] ${esc(s.name_en)} ${s.name_bn ? '(' + esc(s.name_bn) + ')' : ''}</option>`).join('')}</select>
+    <input id="rp" placeholder="Place (home address, room, or online link)" value="${esc(b.location || '')}">
+    <button class="btn full" onclick="addRoutine('${b.id}')">Save Routine &amp; Generate Next 30 Days</button>
+  </details>` : ''}
+
+  <div class="card">
+    <div class="loc-head"><h3 style="margin:0">🗓️ Week Calendar</h3>
+      <div class="navbtns"><button type="button" class="btn sm ghost" onclick="schedShiftWeek(-1)" aria-label="Previous week">◀</button><button type="button" class="btn sm ghost" onclick="schedThisWeek()">This week</button><button type="button" class="btn sm ghost" onclick="schedShiftWeek(1)" aria-label="Next week">▶</button></div></div>
+    <div class="muted" style="margin:2px 0 10px">${fmtDate(wk)} → ${fmtDate(wkEnd)}</div>
+    ${weekDates(wk).map(d => {
+      const day = ss.filter(s => s.session_date === d && !lateIds.has(s.id));
+      const lateDay = ss.filter(s => s.session_date === d && lateIds.has(s.id));
+      const inRoutine = routine.some(r => r.dow === dowOf(d) && r.items.length);
+      return `<div class="wkday ${d === todayIso ? 'is-today' : ''}"><div class="wkhead"><b>${fmtDate(d)}</b>${d === todayIso ? '<span class="tag active">Today</span>' : ''}</div>
+        ${[...lateDay, ...day].length ? `<div class="grid2">${[...lateDay, ...day].map(card).join('')}</div>` : `<div class="muted" style="font-size:12.5px">${inRoutine ? 'No class scheduled for this day' : 'Off day — not in routine'}</div>`}</div>`;
+    }).join('')}
+  </div>
+
+  <div class="card">
+    <div class="loc-head"><h3 style="margin:0">📒 Class Log &amp; Hisab</h3>
+      <div class="navbtns"><button type="button" class="btn sm ghost" onclick="schedShiftMonth(-1)" aria-label="Previous month">◀</button><b style="font-size:13px">${monthLabel(ym)}</b><button type="button" class="btn sm ghost" onclick="schedShiftMonth(1)" aria-label="Next month">▶</button></div></div>
+    <div class="stats" style="grid-template-columns:repeat(3,1fr);margin:10px 0">
+      <div class="stat"><div class="lbl">✅ Held</div><div class="val ok">${sum.held}</div></div>
+      <div class="stat"><div class="lbl">🔁 Postponed</div><div class="val warn">${sum.postponed}</div></div>
+      <div class="stat"><div class="lbl">🚫 Class Off</div><div class="val bad">${sum.cancelled}</div></div>
+      <div class="stat"><div class="lbl">⚠️ Missed</div><div class="val bad">${sum.missed}</div></div>
+      <div class="stat"><div class="lbl">🕒 Upcoming</div><div class="val">${sum.upcoming}</div></div>
+      <div class="stat"><div class="lbl">⏰ Not updated</div><div class="val ${sum.overdue ? 'warn' : ''}">${sum.overdue}</div></div>
+    </div>
+    <div class="prog-wrap"><div class="prog-meta"><span>Held rate</span><span>${sum.heldRate}% · ${sum.held} of ${sum.slots} classes</span></div><div class="prog-bar"><div class="prog-fill" style="width:${sum.heldRate}%"></div></div></div>
+    <div style="margin:12px 0 4px;display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:13px">Every class this month</b><button type="button" class="btn sm wa" onclick="shareSchedReport()">📤 Share Report</button></div>
+    ${monthSessions.map(s => { const m = STATUS_META[s.status]; const od = isOverdue(s, todayIso); const d = describeSession(s, links, sfmt);
+      return `<div class="logrow ${od ? 'overdue' : s.status}"><div class="logdate"><b>${fmtDate(s.session_date)}</b><span>${hmRange(s.start_time, s.end_time)}</span></div>
+        <div><div class="badges">${od ? tag('Needs update', 'rescheduled') : tag(m.label, m.cls)}${s.is_makeup ? tag('makeup') : ''}</div>${d ? `<div class="muted">${esc(d)}</div>` : ''}</div></div>`; }).join('')
+      || '<p class="muted">No classes recorded for this month.</p>'}
+  </div>`;
 }
+function schedShiftWeek(n) { schedWeek = addDaysIso(schedWeek || weekStartIso(today()), n * 7); draw(); }
+function schedThisWeek() { schedWeek = null; draw(); }
+function schedShiftMonth(n) { schedMonth = shiftMonth(schedMonth || monthKey(today()), n); draw(); }
+function shareSchedReport() {
+  if (!lastSchedReport) return;
+  window.open('https://wa.me/?text=' + encodeURIComponent(lastSchedReport), '_blank', 'noopener');
+}
+function renderDayTimeRows() {
+  const box = document.getElementById('dayTimeRows');
+  if (!box) return;
+  const checked = [...document.querySelectorAll('input[name=dw]:checked')].map(x => +x.value);
+  if (!checked.length) { box.innerHTML = '<div class="muted" style="font-size:12px">Check days above to set each day\'s exact time (e.g., Sun 4:30 PM, Tue 7:00 PM).</div>'; return; }
+  const prev = {};
+  checked.forEach(d => {
+    const sEl = document.getElementById('rs_' + d), eEl = document.getElementById('re_' + d);
+    prev[d] = { s: sEl ? sEl.value : '16:30', e: eEl ? eEl.value : '18:00' };
+  });
+  box.innerHTML = checked.map(d => `<div class="row" style="margin-bottom:6px;background:#fff;padding:7px 10px;border:1px solid var(--line);border-radius:10px">
+    <b style="flex:0 0 46px;font-size:13px;color:var(--g)">${DAYS[d]}</b>
+    <div><label style="margin:0 0 2px;font-size:11px">Start</label><input id="rs_${d}" type="time" value="${prev[d].s}" style="margin:0;padding:7px 9px"></div>
+    <div><label style="margin:0 0 2px;font-size:11px">End</label><input id="re_${d}" type="time" value="${prev[d].e}" style="margin:0;padding:7px 9px"></div>
+  </div>`).join('');
+}
+
 async function addRoutine(bid) {
   const days = [...document.querySelectorAll('input[name=dw]:checked')].map(x => +x.value);
-  if (!days.length || !val('rs')) return toast('Pick days and start time', 'bad');
-  const s = await q(sb.from('schedules').insert({ batch_id: bid, teacher_id: me.id, days_of_week: days, subject_id: val('rj') || null, start_time: val('rs'), end_time: val('re') || null, place: val('rp') || null }).select().single());
-  const n = await q(sb.rpc('generate_sessions', { p_schedule: s.id, p_from: today(), p_to: addDays(30) }));
-  toast(n + ' classes generated for next 30 days!', 'ok'); draw();
+  if (!days.length) return toast('Pick at least one day of the week', 'bad');
+  if (flagOn('clash_detector')) {
+    const slots = days.map(d => ({ dow: d, start: val('rs_' + d) || '16:00', end: val('re_' + d) || null }));
+    if (!await checkRoutineClash(sb, me.id, bid, slots)) return;
+  }
+  let totalCreated = 0;
+  for (const d of days) {
+    const st = val('rs_' + d), en = val('re_' + d);
+    if (!st) return toast('Set start time for ' + DAYS[d], 'bad');
+    const s = await q(sb.from('schedules').insert({
+      batch_id: bid, teacher_id: me.id, days_of_week: [d],
+      subject_id: val('rj') || null, start_time: st, end_time: en || null, place: val('rp') || null
+    }).select().single());
+    const n = await q(sb.rpc('generate_sessions', { p_schedule: s.id, p_from: today(), p_to: addDays(30) }));
+    totalCreated += (+n || 0);
+  }
+  toast(totalCreated + ' classes scheduled for next 30 days!', 'ok'); draw();
+}
+
+async function deleteRoutine(scId) {
+  const r = await ask('Remove this routine slot?', [{ type: 'note', label: 'Future upcoming classes from this slot are removed. Held / postponed / class-off history stays saved.' }], 'Remove');
+  if (!r) return;
+  const { error } = await sb.rpc('remove_routine', { p_schedule: scId });
+  if (error) await q(sb.from('schedules').update({ is_active: false }).eq('id', scId)); // fallback if V17 patch not run yet
+  ensuredBatches.clear();
+  toast('Routine slot removed', 'ok'); draw();
+}
+
+async function addSingleClassModal(bid) {
+  const r = await ask('Add Specific Date & Time Class', [
+    { name: 'dt', type: 'date', label: 'Class Date', value: today() },
+    { name: 'st', type: 'time', label: 'Start Time', value: '17:00' },
+    { name: 'en', type: 'time', label: 'End Time (optional)', value: '18:30' },
+    { name: 'sj', type: 'select', label: 'Subject (optional)', options: [['', 'General'], ...allSubs.filter(s => s.is_active).map(s => [s.id, `[${s.level.toUpperCase()}] ${s.name_en}`])] },
+    { name: 'pl', label: 'Place / Note (optional)', placeholder: 'Room / Online' }
+  ], 'Add Class');
+  if (!r || !r.dt || !r.st) return;
+  if (flagOn('clash_detector')) {
+    if (!await checkDateClash(sb, me.id, bid, r.dt, r.st, r.et || null)) return;
+  }
+  await q(sb.from('class_sessions').insert({
+    batch_id: bid, teacher_id: me.id, subject_id: r.sj || null,
+    session_date: r.dt, start_time: r.st, end_time: r.en || null,
+    place: r.pl || null, status: 'scheduled', is_makeup: true
+  }));
+  toast('Class added for ' + fmtDate(r.dt) + '!', 'ok'); draw();
 }
 async function markHeld(id) { await q(sb.from('class_sessions').update({ status: 'held' }).eq('id', id)); toast('Marked Held', 'ok'); draw(); }
-async function markMissed(id) {
-  const r = await ask('Missed Class Policy', [
-    { name: 'p', type: 'select', label: 'What happens to this class?', options: [['makeup', 'Makeup on another date'], ['skip', 'Skip (no makeup)'], ['extend', 'Extend 1 class at end']] },
-    { name: 'd', type: 'date', label: 'Makeup Date (for Makeup)', value: addDays(1) },
-    { name: 't', type: 'time', label: 'Makeup Time (optional)', value: '' },
-    { name: 'rs', label: 'Reason (optional)', placeholder: 'e.g., Heavy rain' }
-  ], 'Save & Notify');
+async function schedRpc(name, args, okMsg) {
+  const { error } = await sb.rpc(name, args);
+  if (error) return toast(/function|schema cache/i.test(error.message) ? 'Run Tuitly_V17_Hardening_and_Schedule_Patch.sql in Supabase first' : error.message, 'bad');
+  toast(okMsg, 'ok'); draw();
+}
+async function postponeClass(id) {
+  const s = await q(sb.from('class_sessions').select('*').eq('id', id).single());
+  const nd = addDaysIso(s.session_date, 1);
+  const r = await ask('Postpone — ' + fmtDate(s.session_date), [
+    { type: 'note', label: 'Students are notified. The original class is logged as "Postponed" and a makeup class is created on the new date.' },
+    { name: 'p', type: 'select', label: 'Move to', value: 'makeup', options: [['makeup', 'A specific date'], ['extend', 'End of routine (next routine day)']] },
+    { name: 'd', type: 'date', label: 'New date (for specific date)', value: nd < today() ? today() : nd },
+    { name: 't', type: 'time', label: 'New start time', value: String(s.start_time || '').slice(0, 5) },
+    { name: 'e', type: 'time', label: 'New end time (optional)', value: String(s.end_time || '').slice(0, 5) },
+    { name: 'rs', label: 'Reason (optional)', placeholder: 'e.g., Teacher unwell / Exam week' }
+  ], 'Postpone & Notify');
   if (!r) return;
-  if (r.p === 'makeup' && !r.d) return toast('Pick a makeup date', 'bad');
-  await q(sb.rpc('mark_session_missed', { p_session: id, p_policy: r.p, p_reason: r.rs || null, p_date: r.p === 'makeup' ? r.d : null, p_start: r.t || null }));
-  toast('Class updated & students notified!', 'ok'); draw();
+  if (r.p === 'makeup' && !r.d) return toast('Pick the new date', 'bad');
+  await schedRpc('mark_session_missed', { p_session: id, p_policy: r.p, p_reason: r.rs || null, p_date: r.p === 'makeup' ? r.d : null, p_start: r.t || null, p_end: r.e || null }, 'Class postponed & students notified');
+}
+async function cancelClass(id) {
+  const s = await q(sb.from('class_sessions').select('session_date').eq('id', id).single());
+  const r = await ask('Class Off — ' + fmtDate(s.session_date), [
+    { type: 'note', label: 'No class on this day and no makeup. Students are notified and it is logged as "Class Off".' },
+    { name: 'rs', label: 'Reason (optional)', placeholder: 'e.g., Holiday / Eid / Strike' }
+  ], 'Mark Class Off');
+  if (!r) return;
+  await schedRpc('cancel_session', { p_session: id, p_reason: r.rs || null }, 'Marked Class Off & students notified');
+}
+async function markMissed(id) {
+  const r = await ask('Mark as Missed', [
+    { type: 'note', label: 'The class did not happen and no makeup is planned. (Use Postpone if you will take it on another day.)' },
+    { name: 'rs', label: 'Reason (optional)', placeholder: 'e.g., Heavy rain' }
+  ], 'Mark Missed');
+  if (!r) return;
+  await schedRpc('mark_session_missed', { p_session: id, p_policy: 'skip', p_reason: r.rs || null, p_date: null, p_start: null, p_end: null }, 'Marked Missed');
+}
+async function reopenClass(id) {
+  const r = await ask('Undo this status?', [
+    { type: 'note', label: 'The class goes back to "Upcoming". If it was postponed and the makeup class has not happened yet, the makeup is removed.' }
+  ], 'Yes, Undo');
+  if (!r) return;
+  await schedRpc('reopen_session', { p_session: id }, 'Class reset to Upcoming');
 }
 async function openAttendance(sid, bid) {
+  if (flagOn('quick_attendance')) return await openQuickAttendanceModal(sb, q, prof, sid, bid);
   const [ms, att] = await Promise.all([
     q(sb.from('batch_members').select('id,display_name').eq('batch_id', bid).eq('status', 'active')),
     q(sb.from('attendance').select('member_id,status').eq('session_id', sid))
@@ -791,26 +1280,104 @@ async function openAttendance(sid, bid) {
   toast('Attendance saved!', 'ok');
 }
 
+function setFeeFilter(f) { feeFilter = f; draw(); }
 async function feesTab(b) {
-  const fs = await q(sb.from('fees').select('*,batch_members(display_name,phone)').eq('batch_id', b.id).order('created_at', { ascending: false }).limit(60));
+  const [fs, ms] = await Promise.all([
+    q(sb.from('fees').select('*,batch_members(display_name,phone,student_id)').eq('batch_id', b.id).order('created_at', { ascending: false }).limit(80)),
+    b.member_mode === 'count_only' ? Promise.resolve([]) : q(sb.from('batch_members').select('id,display_name,fee_amount,student_id').eq('batch_id', b.id).eq('status', 'active').order('joined_at'))
+  ]);
   const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
   const paid = fs.reduce((a, f) => a + +f.amount_paid, 0), due = fs.reduce((a, f) => a + rem(f), 0);
+  const expected = b.member_mode === 'count_only'
+    ? (+b.default_fee || 0) * (+b.member_count || 0)
+    : ms.reduce((a, m) => a + (+(m.fee_amount ?? b.default_fee) || 0), 0);
   const period = today().slice(0, 7);
-  return `<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><div class="lbl">Collected</div><div class="val ok">${taka(paid)}</div></div><div class="stat"><div class="lbl">Remaining Due</div><div class="val warn">${taka(due)}</div></div></div>
-  ${b.fee_type === 'cycle_12' ? '<p class="muted">Fees auto-generate when every 12th class is marked Held.</p>' : `<button class="btn" onclick="genFees('${b.id}','${period}')">+ Generate Fees for ${period}</button>`}
-  <h3>Fee Records</h3>
-  <div class="grid2">${fs.map(f => {
-    const name = f.batch_members?.display_name || 'Whole Batch (Count-Only)';
-    const link = f.status !== 'paid' && wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(rem(f))} baki ache. - ${prof.name || 'Teacher'}`);
+
+  const filtered = fs.filter(f => {
+    if (feeFilter === 'person') return !!f.member_id;
+    if (feeFilter === 'batch') return !f.member_id;
+    if (feeFilter === 'due') return f.status !== 'paid';
+    return true;
+  });
+
+  return `<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+    <div class="stat"><div class="lbl">Collected</div><div class="val ok">${taka(paid)}</div></div>
+    <div class="stat"><div class="lbl">Remaining Due</div><div class="val warn">${taka(due)}</div></div>
+    <div class="stat"><div class="lbl">Expected / Period</div><div class="val">${taka(expected)}</div><div class="sub">${b.member_mode === 'count_only' ? (b.member_count || 0) + ' count' : ms.length + ' active members'}</div></div>
+  </div>
+  <div class="card" style="background:#F8FAFC;margin-bottom:12px">
+    <div style="font-weight:700;font-size:13px;margin-bottom:8px">Choose Fee Accounting Mode (Per-Person or Full-Batch)</div>
+    <div class="badges">
+      ${b.fee_type !== 'cycle_12' && b.member_mode !== 'count_only' ? `<button class="btn sm" onclick="genFees('${b.id}','${period}')">👤 Generate Per-Person (${period})</button>` : ''}
+      ${b.fee_type !== 'cycle_12' && b.member_mode === 'count_only' ? `<button class="btn sm" onclick="genFees('${b.id}','${period}')">👥 Generate Batch Fee (${period})</button>` : ''}
+      <button class="btn sm ghost" onclick="addFullBatchFeeModal('${b.id}',${jsq(b.name)},${expected || b.default_fee || 0},'${period}')">👥 + Full-Batch Fee</button>
+      ${b.member_mode !== 'count_only' && ms.length ? `<button class="btn sm ghost" onclick="addSingleMemberFeeModal('${b.id}','${period}')">➕ Single Student Fee</button>` : ''}
+    </div>
+    ${b.fee_type === 'cycle_12' ? '<div class="muted" style="margin-top:6px;font-size:12px">12-Class Cycle: Fees also auto-generate on every 12th Held class, or add manual Per-Person / Full-Batch fee above anytime.</div>' : ''}
+  </div>
+  <div class="tabs" style="max-width:440px;margin-bottom:10px">
+    <button class="${feeFilter === 'all' ? 'on' : ''}" onclick="setFeeFilter('all')">All (${fs.length})</button>
+    <button class="${feeFilter === 'person' ? 'on' : ''}" onclick="setFeeFilter('person')">Per-Person (${fs.filter(f => !!f.member_id).length})</button>
+    <button class="${feeFilter === 'batch' ? 'on' : ''}" onclick="setFeeFilter('batch')">Full-Batch (${fs.filter(f => !f.member_id).length})</button>
+    <button class="${feeFilter === 'due' ? 'on' : ''}" onclick="setFeeFilter('due')">Due (${fs.filter(f => f.status !== 'paid').length})</button>
+  </div>
+  <div class="grid2">${filtered.map(f => {
+    const isFull = !f.member_id;
+    const name = isFull ? 'Full Batch Fee (' + b.name + ')' : (f.batch_members?.display_name || 'Student');
+    const isOff = !isFull && !f.batch_members?.student_id;
+    const link = f.status !== 'paid' && !isFull && wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(rem(f))} baki ache. - ${prof.name || 'Teacher'}`);
     return `<div class="card" style="margin:0">
-      <div class="badges"><b>${esc(name)}</b>${tag(f.status)}</div>
-      <div class="muted" style="margin-top:4px">${esc(f.billing_period)}: <b>${taka(f.amount_paid)}</b> paid of <b>${taka(+f.amount_due - +f.discount)}</b></div>
-      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+      <div class="badges"><b>${esc(name)}</b>${tag(f.status)}${isFull ? tag('Full Batch') : (isOff ? tag('Offline', 'warn') : tag('Linked', 'ok'))}</div>
+      <div class="muted" style="margin-top:4px">${esc(f.billing_period)}: <b>${taka(f.amount_paid)}</b> paid of <b>${taka(+f.amount_due - +f.discount)}</b>${+f.discount > 0 ? ` (Discount ${taka(f.discount)})` : ''}</div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         ${f.status !== 'paid' ? `<button class="btn sm" onclick="receive('${f.id}',${rem(f)})">Record Payment</button>` : ''}
-        ${link ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(link)}">WhatsApp Reminder</a>` : ''}
+        <button class="link" onclick="editFeeModal('${f.id}',${+f.amount_due || 0},${+f.discount || 0})">Edit / Discount</button>
+        ${flagOn('fee_receipt') && +f.amount_paid > 0 ? `<button class="btn sm ghost" onclick="onOpenReceipt('${f.id}',${jsq(b.name)},${jsq(name)},${jsq(f.batch_members?.phone || '')})">🧾 Receipt</button>` : ''}
+        ${link ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(link)}">WhatsApp</a>` : ''}
       </div>
     </div>`;
-  }).join('') || '<p class="muted">No fee records yet.</p>'}</div>`;
+  }).join('') || emptyState('💳', 'No fee records found', 'Use Generate Per-Person or + Full-Batch Fee above to start tracking payments and dues.')}</div>`;
+}
+async function addFullBatchFeeModal(bid, bname, defaultAmt, defPeriod) {
+  const r = await ask('Add Full-Batch Lump-Sum Fee', [
+    { type: 'note', label: 'Tracks ONE combined fee total for the whole "' + bname + '" batch (while keeping your full member list intact).' },
+    { name: 'p', label: 'Billing Period / Label', value: defPeriod, placeholder: 'e.g., 2026-12 or Cycle-1' },
+    { name: 'a', type: 'number', label: 'Total Full-Batch Fee (৳)', value: defaultAmt || 0 },
+    { name: 'd', type: 'number', label: 'Discount (৳, optional)', value: 0 }
+  ], 'Save Full-Batch Fee');
+  if (!r || !r.p) return;
+  const { error } = await sb.from('fees').insert({
+    teacher_id: me.id, batch_id: bid, member_id: null,
+    billing_period: r.p.trim(), amount_due: +r.a || 0, discount: +r.d || 0
+  });
+  if (error) return toast(error.message.includes('uq_fee') ? 'Full-Batch fee for "' + r.p + '" already exists!' : error.message, 'bad');
+  toast('Full-Batch fee added!', 'ok'); draw();
+}
+async function addSingleMemberFeeModal(bid, defPeriod) {
+  const ms = await q(sb.from('batch_members').select('id,display_name,fee_amount,student_id').eq('batch_id', bid).eq('status', 'active').order('joined_at'));
+  if (!ms.length) return toast('Add a student first', 'bad');
+  const r = await ask('Add Single Student Fee', [
+    { name: 'm', type: 'select', label: 'Select Student', options: ms.map(x => [x.id, x.display_name + (x.student_id ? ' (Registered)' : ' (Offline)') + (x.fee_amount ? ' — ৳' + x.fee_amount : '')]) },
+    { name: 'p', label: 'Billing Period / Label', value: defPeriod, placeholder: 'e.g., 2026-12 or Cycle-1' },
+    { name: 'a', type: 'number', label: 'Fee Amount (৳)', value: ms[0].fee_amount || 0 },
+    { name: 'd', type: 'number', label: 'Discount (৳, optional)', value: 0 }
+  ], 'Add Fee');
+  if (!r || !r.m || !r.p) return;
+  const { error } = await sb.from('fees').insert({
+    teacher_id: me.id, batch_id: bid, member_id: r.m,
+    billing_period: r.p.trim(), amount_due: +r.a || 0, discount: +r.d || 0
+  });
+  if (error) return toast(error.message.includes('uq_fee') ? 'Fee for this student & period already exists!' : error.message, 'bad');
+  toast('Student fee record added!', 'ok'); draw();
+}
+async function editFeeModal(fid, curAmt, curDisc) {
+  const r = await ask('Edit Fee / Discount', [
+    { name: 'a', type: 'number', label: 'Fee Amount (৳)', value: curAmt },
+    { name: 'd', type: 'number', label: 'Discount (৳)', value: curDisc }
+  ], 'Update Fee');
+  if (!r) return;
+  await q(sb.from('fees').update({ amount_due: +r.a || 0, discount: +r.d || 0 }).eq('id', fid));
+  toast('Fee updated!', 'ok'); draw();
 }
 async function genFees(bid, period) {
   const n = await q(sb.rpc('generate_fees', { p_batch: bid, p_period: period }));
@@ -834,37 +1401,59 @@ async function studentHome() {
   const flRows = await q(sb.from('follows').select('teacher_id').eq('student_id', me.id));
   const flIds = flRows.map(x => x.teacher_id);
   const [ss, fs, ns, flBatches] = await Promise.all([
-    q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').in('batch_id', bids.length ? bids : NONE).gte('session_date', today()).lte('session_date', addDays(14)).neq('status', 'cancelled').order('session_date').order('start_time')),
+    q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').in('batch_id', bids.length ? bids : NONE).gte('session_date', today()).lte('session_date', addDays(14)).order('session_date').order('start_time')),
     q(sb.from('fees').select('*,batches(name)').in('member_id', mids.length ? mids : NONE).order('created_at', { ascending: false }).limit(12)),
     q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(8)),
     flIds.length ? q(sb.from('batches').select('*,profiles!teacher_id(name)').in('teacher_id', flIds).eq('visibility', 'public').neq('status', 'archived').order('created_at', { ascending: false }).limit(6)) : Promise.resolve([])
   ]);
   const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
+  const slinks = await loadSessionLinks(ss);
+  const hwExHtml = await renderStudentHwAndExams(sb, me, bids, mids, flagOn('homework_tracker'), flagOn('exam_marks'));
+  const sDue = fs.reduce((a, f) => a + rem(f), 0);
+  const gStu = greetingLine(prof?.name);
   shell(`
-    <div class="page-head"><div><h2>My Classes &amp; Schedule</h2><div class="page-sub">Upcoming classes, tuition fees &amp; teacher updates</div></div></div>
-    <div class="card"><label>Have an Invite Code from your teacher?</label>
+    <div class="page-head">
+      <div><div class="hero-kicker" style="margin-bottom:2px">${esc(gStu.dateStr)}</div><h2 style="margin:0">${esc(gStu.greet)}</h2><div class="page-sub">Your classes, homework, exam marks &amp; tuition fees</div></div>
+      <button class="btn sm ghost" onclick="go('explore')">🔍 Find Teachers</button>
+    </div>
+    ${flagOn('today_dashboard') ? renderTodayHero(ss.filter(x => x.session_date === today()), false) : ''}
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+      <div class="stat"><div class="lbl">My Batches</div><div class="val">${ms.length}</div></div>
+      <div class="stat"><div class="lbl">Next 14 Days</div><div class="val">${ss.length}</div></div>
+      <div class="stat"><div class="lbl">Due Fees</div><div class="val ${sDue > 0 ? 'bad' : 'ok'}">${taka(sDue)}</div></div>
+      <div class="stat"><div class="lbl">Recent Alerts</div><div class="val">${ns.length}</div></div>
+    </div>
+    <div class="card"><label style="margin-top:0">🎟️ Have an Invite Code from your teacher?</label>
       <div class="row"><input id="ic" placeholder="Enter 8-char code" style="margin:0"><button class="btn" style="flex:0 0 110px" onclick="joinCode()">Join Batch</button></div>
     </div>
+    ${hwExHtml}
     ${flBatches.length ? `<h3>⭐ New Batches From Teachers You Follow</h3>
-    <div class="grid2" style="margin-bottom:14px">${flBatches.map(b => `<div class="card" style="margin:0;border-color:#FDE68A;background:#FFFDF5">
+    <div class="grid2" style="margin-bottom:14px">${flBatches.map(b => `<div class="card" style="margin:0;border-color:var(--gold);background:var(--gold-soft)">
       <div class="badges"><b>${esc(b.name)}</b>${b.level ? tag(b.level) : ''}${tag('Following', 'public')}</div>
       <div class="muted" style="margin-top:4px">By <b style="color:var(--g);cursor:pointer" onclick="go('teacherProfile',{id:'${b.teacher_id}'})">${esc(b.profiles?.name || 'Teacher')}</b> · ${b.default_fee > 0 ? taka(b.default_fee) : 'Negotiable'} ${b.location ? '· 📍 ' + esc(b.location) : ''}</div>
-      <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}','enroll')">Request to Join</button><button class="btn sm gold" onclick="requestJoin('${b.id}','${b.teacher_id}','demo')">Free Demo</button><button class="btn sm ghost" onclick="go('teacherProfile',{id:'${b.teacher_id}'})">View Teacher</button></div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="requestJoin('${b.id}','${b.teacher_id}','enroll')">Request to Join</button><button class="btn sm gold" onclick="requestJoin('${b.id}','${b.teacher_id}','demo')">Free Demo</button><button class="btn sm ghost" onclick="go('teacherProfile',{id:'${b.teacher_id}'})">View Teacher</button></div>
     </div>`).join('')}</div>` : ''}
-    <h3>My Batches</h3>
+    <h3>📚 My Batches</h3>
     <div class="grid2">${ms.map(m => `<div class="card" style="margin:0">
       <b>${esc(m.batches?.name)}</b>
-      <div class="muted" style="margin-top:3px">Teacher: ${esc(m.batches?.profiles?.name || '')} ${m.batches?.location ? '· ' + esc(m.batches?.location) : ''}</div>
+      <div class="muted" style="margin-top:3px">Teacher: ${esc(m.batches?.profiles?.name || '')} ${m.batches?.location ? '· 📍 ' + esc(m.batches?.location) : ''}</div>
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn sm ghost" onclick="openBatchChat('${m.batches?.id}')">💬 Batch Chat</button>
-        <button class="btn sm danger" onclick="studentLeaveBatch('${m.id}','${esc(m.batches?.name || 'this batch')}')">Leave Batch</button>
+        <button class="btn sm danger" onclick="studentLeaveBatch('${m.id}',${jsq(m.batches?.name || 'this batch')})">Leave Batch</button>
       </div>
-    </div>`).join('') || '<p class="muted">Not in any batch yet. Use an invite code or Explore teachers.</p>'}</div>
-    <h3>Upcoming Classes (Next 14 Days)</h3>
-    <div class="grid2">${ss.map(s => `<div class="card" style="margin:0"><div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}</div><div style="font-weight:700;color:var(--g);font-size:13.5px;margin-top:4px">${hmRange(s.start_time, s.end_time)}</div><div class="muted">${esc(s.batches?.name)} · ${esc(s.subjects?.name_en || '')}</div></div>`).join('') || '<p class="muted">No upcoming classes.</p>'}</div>
-    <h3>My Fees</h3>
-    <div class="grid2">${fs.map(f => `<div class="card" style="margin:0"><div class="badges"><b>${esc(f.batches?.name)}</b>${tag(f.status)}</div><div class="muted" style="margin-top:4px">${esc(f.billing_period)}: <b>${taka(rem(f))}</b> due</div></div>`).join('') || '<p class="muted">No fee records yet.</p>'}</div>
-    ${ns.length ? `<h3>Notifications</h3><div class="grid2">${ns.map(n => `<div class="card" style="margin:0"><b>${esc(n.title)}</b><div class="muted">${esc(n.body)}</div></div>`).join('')}</div>` : ''}
+    </div>`).join('') || emptyState('📚', 'Not in any batch yet', 'Enter an invite code above or browse verified teachers in Explore.')}</div>
+    <h3>📅 Upcoming Classes (Next 14 Days)</h3>
+    <div class="grid2">${ss.map(s => sessionCard(s, { links: slinks, batchName: s.batches?.name })).join('') || emptyState('📅', 'No upcoming classes', 'Scheduled classes from your enrolled batches will appear here.')}</div>
+    <h3>💳 My Fees</h3>
+    <div class="grid2">${fs.map(f => {
+      const r = rem(f);
+      return `<div class="card fee-pro-card ${r <= 0 ? 'is-paid' : ''}" style="margin:0">
+        <div class="badges"><b>${esc(f.batches?.name)}</b>${tag(f.status)}</div>
+        <div class="muted" style="margin-top:4px">${esc(f.billing_period)} · ${r > 0 ? `<b>${taka(r)}</b> due` : `<b style="color:var(--ok)">Paid ${taka(f.amount_paid)}</b>`}</div>
+        ${flagOn('fee_receipts') && (+f.amount_paid > 0) ? `<div style="margin-top:7px"><button class="btn sm ghost" onclick="onOpenReceipt('${f.id}')">🧾 Receipt</button></div>` : ''}
+      </div>`;
+    }).join('') || emptyState('💳', 'No fee records yet', 'Your monthly or cycle tuition fees will show up here.')}</div>
+    ${ns.length ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><h3 style="margin:0">🔔 Recent Alerts</h3><button class="link" onclick="openNotifs()">View All →</button></div><div class="grid2" style="margin-top:8px">${ns.slice(0, 4).map(n => `<div class="card" style="margin:0"><b>${esc(n.title)}</b><div class="muted" style="font-size:12.5px;margin-top:2px">${esc(n.body)}</div></div>`).join('')}</div>` : ''}
   `);
 }
 async function joinCode() { if (!val('ic')) return; await q(sb.rpc('redeem_invite', { p_code: val('ic') })); toast('Joined batch!', 'ok'); draw(); }
@@ -881,33 +1470,104 @@ async function studentLeaveBatch(memberId, bname) {
 }
 
 async function scheduleView() {
-  const ss = await q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).gte('session_date', addDays(-3)).lte('session_date', addDays(14)).order('session_date').order('start_time'));
-  shell(`<div class="page-head"><div><h2>Schedule &amp; Makeup</h2><div class="page-sub">All batches for the next 14 days</div></div></div>
-  <div class="grid2">${ss.map(s => `<div class="card" style="margin:0">
-    <div class="badges"><b>${fmtDate(s.session_date)}</b>${tag(s.status)}${s.is_makeup ? tag('makeup') : ''}</div>
-    <div style="font-weight:700;color:var(--g);font-size:13.5px;margin-top:4px">${hmRange(s.start_time, s.end_time)}</div>
-    <div class="muted">${esc(s.batches?.name)} · ${esc(s.subjects?.name_en || 'General')} ${s.place ? '· ' + esc(s.place) : ''}</div>
-    ${s.status === 'scheduled' ? `<div style="margin-top:8px"><button class="btn sm" onclick="markHeld('${s.id}')">Mark Held</button> <button class="btn sm gold" onclick="markMissed('${s.id}')">Missed / Makeup</button></div>` : ''}
-  </div>`).join('') || '<div class="card muted">No scheduled classes yet.</div>'}</div>`);
+  const todayIso = today();
+  const tomorrowIso = addDays(1);
+  const weekEndIso = addDays(7);
+  const mine = await q(sb.from('batches').select('id').eq('teacher_id', me.id).neq('status', 'archived'));
+  for (const x of mine) if (!ensuredBatches.has(x.id)) { ensuredBatches.add(x.id); await sb.rpc('ensure_sessions', { p_batch: x.id, p_days: 30 }); }
+  const [ss, late] = await Promise.all([
+    q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).gte('session_date', todayIso).lte('session_date', addDays(14)).order('session_date').order('start_time')),
+    q(sb.from('class_sessions').select('*,batches(name),subjects(name_en)').eq('teacher_id', me.id).eq('status', 'scheduled').lt('session_date', todayIso).order('session_date').limit(20))
+  ]);
+  const links = await loadSessionLinks([...ss, ...late]);
+  const card = s => sessionCard(s, { links, canAct: true, batchName: s.batches?.name });
+  const todayCnt = ss.filter(s => s.session_date === todayIso).length;
+  const tomCnt = ss.filter(s => s.session_date === tomorrowIso).length;
+
+  shell(`<div class="page-head">
+    <div><h2>📅 Schedule &amp; Makeup</h2><div class="page-sub">All batches grouped by date · Open any batch → Classes for weekly routine</div></div>
+    ${flagOn('holiday_calendar') ? `<button class="btn sm ghost" onclick="onOpenHoliday()">🎉 Holiday / Bulk Class Off</button>` : ''}
+  </div>
+  ${late.length ? `<div class="banner" style="margin-bottom:14px"><div><b>⏰ ${late.length} Past Class${late.length === 1 ? '' : 'es'} Need Status Update</b><div class="muted">Mark them Held, Missed, or Postponed to keep your 12-class cycle accurate.</div></div></div><div class="grid2" style="margin-bottom:16px">${late.map(card).join('')}</div>` : ''}
+  <div class="tabs" style="margin-bottom:12px">
+    <button type="button" class="${schedFilter === 'all' ? 'on' : ''}" onclick="setSchedFilter('all')">All 14 Days (${ss.length})</button>
+    <button type="button" class="${schedFilter === 'today' ? 'on' : ''}" onclick="setSchedFilter('today')">Today (${todayCnt})</button>
+    <button type="button" class="${schedFilter === 'tomorrow' ? 'on' : ''}" onclick="setSchedFilter('tomorrow')">Tomorrow (${tomCnt})</button>
+    <button type="button" class="${schedFilter === 'week' ? 'on' : ''}" onclick="setSchedFilter('week')">This Week</button>
+  </div>
+  ${renderScheduleGrouped({ ss, todayIso, tomorrowIso, weekEndIso, filter: schedFilter, cardFn: card })}`);
+}
+function setSchedFilter(f) { schedFilter = f; draw(); }
+function setBatchQ(v) {
+  batchQ = v;
+  draw();
+  setTimeout(() => { const inp = document.getElementById('batchSearchInp'); if (inp) { inp.focus(); inp.setSelectionRange(v.length, v.length); } }, 0);
 }
 
 async function feesView() {
-  const fs = await q(sb.from('fees').select('*,batches(name),batch_members(display_name,phone)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(100));
+  const [fs, exps] = await Promise.all([
+    q(sb.from('fees').select('*,batches(name),batch_members(display_name,phone)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(200)),
+    flagOn('expense_tracker') ? sb.from('teacher_expenses').select('*').eq('teacher_id', me.id).order('expense_date', { ascending: false }).limit(50).then(r => r.data || []) : Promise.resolve([])
+  ]);
   const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
   const open = fs.filter(f => f.status !== 'paid');
-  shell(`<div class="page-head"><div><h2>Fee Ledger &amp; Total Income</h2><div class="page-sub">Real-time collection summary &amp; WhatsApp due reminders</div></div></div>
-  <div class="stats" style="grid-template-columns:1fr 1fr">
-    <div class="stat"><div class="lbl">Total Collected</div><div class="val ok">${taka(fs.reduce((a, f) => a + +f.amount_paid, 0))}</div></div>
-    <div class="stat"><div class="lbl">Total Due (${open.length} unpaid)</div><div class="val bad">${taka(open.reduce((a, f) => a + rem(f), 0))}</div></div>
+  const paid = fs.filter(f => f.status === 'paid');
+  const totalCol = fs.reduce((a, f) => a + +f.amount_paid, 0);
+  const totalDue = open.reduce((a, f) => a + rem(f), 0);
+  const totalExp = exps.reduce((a, e) => a + (+e.amount || 0), 0);
+  const batchOpts = [...new Map(fs.filter(f => f.batch_id && f.batches?.name).map(f => [f.batch_id, f.batches.name])).entries()];
+  feeLedgerCache = { fs, openCount: open.length, paidCount: paid.length, allCount: fs.length };
+
+  shell(`<div class="page-head">
+    <div><h2>Fee Ledger &amp; Total Income</h2><div class="page-sub">Collection tracker, receipts, expenses &amp; quick WhatsApp reminders</div></div>
+    <div class="badges">
+      ${open.length ? `<button class="btn sm ghost" onclick="copyDueSummary()">📋 Copy Due List</button>` : ''}
+      ${flagOn('expense_tracker') ? `<button class="btn sm ghost" onclick="onAddExpense()">💸 + Expense</button>` : ''}
+      ${flagOn('data_export') ? `<button class="btn sm ghost" onclick="onExportFeesCsv()">📥 CSV</button><button class="btn sm ghost" onclick="onExportBackup()">💾 Backup</button>` : ''}
+    </div>
   </div>
-  <h3>Unpaid &amp; Partial</h3>
-  <div class="grid2">${open.map(f => {
-    const r = rem(f), name = f.batch_members?.display_name || 'Whole Batch';
-    const link = wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(r)} baki ache. - ${prof.name || 'Teacher'}`);
-    return `<div class="card" style="margin:0"><div class="badges"><b>${esc(name)}</b>${tag(f.status)}</div>
-      <div class="muted" style="margin-top:4px">${esc(f.batches?.name)} · ${esc(f.billing_period)} · <b>${taka(r)}</b> due</div>
-      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="receive('${f.id}',${r})">Record Payment</button>${link ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(link)}">WhatsApp</a>` : ''}</div></div>`;
-  }).join('') || '<div class="card muted">All fees are paid!</div>'}</div>`);
+  <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+    <div class="stat"><div class="lbl">Total Collected</div><div class="val ok">${taka(totalCol)}</div></div>
+    <div class="stat"><div class="lbl">Total Due (${open.length})</div><div class="val bad">${taka(totalDue)}</div></div>
+    ${flagOn('expense_tracker') ? `<div class="stat"><div class="lbl">Expenses</div><div class="val warn">${taka(totalExp)}</div></div>
+    <div class="stat"><div class="lbl">Net Profit</div><div class="val ok">${taka(totalCol - totalExp)}</div></div>` : ''}
+  </div>
+  ${renderFeeProgressBar(totalCol, totalDue)}
+  ${flagOn('income_charts') ? renderIncomeChart(fs) : ''}
+  ${flagOn('expense_tracker') && exps.length ? `<h3>💸 Recent Expenses</h3><div class="grid2" style="margin-bottom:14px">${exps.slice(0, 6).map(x => `<div class="card" style="margin:0;display:flex;justify-content:space-between;align-items:center"><div><b>${esc(x.category)}</b> · <span class="muted">${fmtDate(x.expense_date)}</span>${x.note ? `<div class="muted" style="font-size:12px">${esc(x.note)}</div>` : ''}</div><div style="display:flex;align-items:center;gap:8px"><b style="color:var(--bad)">− ${taka(x.amount)}</b><button class="link" style="color:var(--bad)" onclick="onDeleteExpense('${x.id}')">✕</button></div></div>`).join('')}</div>` : ''}
+  <div class="fee-filter-bar">
+    <div class="tabs" style="margin:0" id="feeLedgerTabs">
+      <button type="button" class="${feeLedgerTab === 'open' ? 'on' : ''}" onclick="setFeeLedgerTab('open')">Unpaid (${open.length})</button>
+      <button type="button" class="${feeLedgerTab === 'paid' ? 'on' : ''}" onclick="setFeeLedgerTab('paid')">Paid (${paid.length})</button>
+      <button type="button" class="${feeLedgerTab === 'all' ? 'on' : ''}" onclick="setFeeLedgerTab('all')">All (${fs.length})</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      ${batchOpts.length > 1 ? `<select onchange="setFeeLedgerBatch(this.value)" style="margin:0;padding:6px 10px;font-size:12.5px;width:auto">
+        <option value="all" ${feeLedgerBatch === 'all' ? 'selected' : ''}>All Batches</option>
+        ${batchOpts.map(([bid, bnm]) => `<option value="${bid}" ${feeLedgerBatch === bid ? 'selected' : ''}>${esc(bnm)}</option>`).join('')}
+      </select>` : ''}
+      <input id="feeLedgerSearch" value="${esc(feeLedgerQ)}" placeholder="Search student or month..." oninput="setFeeLedgerQ(this.value)" style="margin:0;max-width:200px;padding:6px 10px;font-size:12.5px">
+    </div>
+  </div>
+  <div id="feeLedgerList">${renderFeeLedgerList({ fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipts') })}</div>`);
+}
+function refreshFeeLedgerDom() {
+  if (!feeLedgerCache) return;
+  const el = document.getElementById('feeLedgerList');
+  if (el) el.innerHTML = renderFeeLedgerList({ fs: feeLedgerCache.fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipts') });
+  document.querySelectorAll('#feeLedgerTabs button').forEach((b, idx) => {
+    const keys = ['open', 'paid', 'all'];
+    b.classList.toggle('on', keys[idx] === feeLedgerTab);
+  });
+}
+function setFeeLedgerTab(t) { feeLedgerTab = t; refreshFeeLedgerDom(); }
+function setFeeLedgerBatch(bid) { feeLedgerBatch = bid; refreshFeeLedgerDom(); }
+function setFeeLedgerQ(v) { feeLedgerQ = v; refreshFeeLedgerDom(); }
+function copyDueSummary() {
+  if (!feeLedgerCache) return;
+  const txt = buildDueSummaryText(feeLedgerCache.fs, prof?.name);
+  if (!txt) return toast('No unpaid fees to copy!', 'ok');
+  copyChatText(txt);
 }
 
 async function contactReq(id, sid) { await q(sb.from('enroll_requests').update({ status: 'contacted' }).eq('id', id)); openChat(sid); }
@@ -998,11 +1658,11 @@ async function exploreView() {
     <div class="row" style="flex-wrap:wrap">
       <input id="exSearch" value="${esc(exQ)}" placeholder="${exTab === 'students' ? 'Search student name, school/college, email...' : 'Search name, varsity, subject, or batch...'}" style="margin:0;min-width:180px" onkeydown="if(event.key==='Enter')applyExSearch()">
       ${exTab === 'students' ? `
-        <select onchange="exStuCls=this.value;draw()" style="flex:0 0 130px;margin:0">
+        <select onchange="setExStuCls(this.value)" style="flex:0 0 130px;margin:0">
           <option value="">All Classes</option>
           ${['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10 (SSC)', 'HSC 1st Year', 'HSC 2nd Year'].map(cl => `<option value="${esc(cl)}" ${exStuCls === cl ? 'selected' : ''}>${esc(cl)}</option>`).join('')}
         </select>
-        <select onchange="exStuGrp=this.value;draw()" style="flex:0 0 120px;margin:0">
+        <select onchange="setExStuGrp(this.value)" style="flex:0 0 120px;margin:0">
           <option value="">All Groups</option>
           ${[['general', 'General'], ['science', 'Science'], ['humanities', 'Humanities'], ['business', 'Business']].map(([v, l]) => `<option value="${v}" ${exStuGrp === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
@@ -1055,7 +1715,7 @@ async function exploreView() {
       </div>
     </div>
     <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
-      ${mode === 'teacher' && myBatches.length ? `<button class="btn sm" onclick="quickAddStudentModal('${s.id}','${esc(s.name)}')">+ Add to Batch</button>` : ''}
+      ${mode === 'teacher' && myBatches.length ? `<button class="btn sm" onclick="quickAddStudentModal('${s.id}',${jsq(s.name)})">+ Add to Batch</button>` : ''}
       <button class="btn sm ghost" onclick="openChat('${s.id}')">💬 Message</button>
     </div>
   </div>`).join('') || '<div class="card muted">No matching students found. (Make sure Tuitly_V9_Patch.sql is run in Supabase SQL Editor!)</div>'}</div>` : ''}`);
@@ -1078,6 +1738,8 @@ function setExDiv(v) { exDiv = v; exDist = ''; exArea = ''; draw(); }
 function setExDist(v) { exDist = v; exArea = ''; draw(); }
 function setExArea(v) { exArea = v; draw(); }
 function setExLvl(v) { exLvl = v; draw(); }
+function setExStuCls(v) { exStuCls = v; draw(); }
+function setExStuGrp(v) { exStuGrp = v; draw(); }
 function applyExSearch() { exQ = val('exSearch'); draw(); }
 function useMyArea() { const p = parseLoc(prof?.area || ''); exDiv = p.div; exDist = p.dist; exArea = p.area; draw(); }
 function clearExplore() { exDiv = ''; exDist = ''; exArea = ''; exLvl = 'all'; exQ = ''; exStuCls = ''; exStuGrp = ''; draw(); }
@@ -1227,23 +1889,45 @@ async function reportIt(type, id) {
 async function chatView() {
   if (!view.room) {
     const rs = await q(sb.from('chat_rooms').select('*,batches(name)'));
-    const other = r => r.user_a === me.id ? r.user_b : r.user_a, ids = rs.filter(r => r.type === 'direct').map(other);
-    const nm = Object.fromEntries((ids.length ? await q(sb.from('profiles').select('id,name').in('id', ids)) : []).map(p => [p.id, p.name]));
-    return shell(`<div class="page-head"><div><h2>Chat &amp; Notes</h2><div class="page-sub">Batch group chats, 1-to-1 negotiation &amp; private PDF/notes</div></div></div>
-      <div class="grid2">${rs.map(r => `<div class="card" style="margin:0;cursor:pointer" onclick="go('chat',{room:'${r.id}'})"><b>${esc(r.type === 'batch' ? (r.batches?.name || 'Batch') + ' (Group)' : nm[other(r)] || 'Direct Chat')}</b><div class="muted">${esc(r.type.toUpperCase())} conversation →</div></div>`).join('') || '<div class="card muted">No chats yet.</div>'}</div>`);
+    const other = r => r.user_a === me.id ? r.user_b : r.user_a;
+    const ids = [...new Set(rs.filter(r => r.type === 'direct').map(other).filter(Boolean))];
+    const roomIds = rs.map(r => r.id);
+    const [profs, recentMsgs] = await Promise.all([
+      ids.length ? q(sb.from('profiles').select('id,name,photo_url').in('id', ids)) : [],
+      roomIds.length ? q(sb.from('messages').select('id,room_id,sender_id,body,msg_type,file_url,file_name,created_at,profiles(name)').in('room_id', roomIds).order('id', { ascending: false }).limit(Math.min(300, roomIds.length * 6))) : []
+    ]);
+    const profMap = Object.fromEntries((profs || []).map(p => [p.id, p]));
+    const latestByRoom = {};
+    for (const m of (recentMsgs || [])) {
+      if (!latestByRoom[m.room_id]) latestByRoom[m.room_id] = m;
+    }
+    chatInboxCache = { rs, profMap, latestByRoom };
+    return shell(`<div id="chatInboxRoot">${renderProChatInbox({ rs, profMap, latestByRoom, me, filter: chatInboxFilter, query: chatInboxQ })}</div>`);
   }
   const id = view.room;
   const rm = await q(sb.from('chat_rooms').select('*,batches(id,name,teacher_id,cr_user_id)').eq('id', id).single());
-  const title = rm.type === 'batch' ? rm.batches?.name : (await q(sb.from('profiles').select('name').eq('id', rm.user_a === me.id ? rm.user_b : rm.user_a).single())).name;
+  const otherUid = rm.type === 'direct' ? (rm.user_a === me.id ? rm.user_b : rm.user_a) : null;
+  const otherProf = otherUid ? await q(sb.from('profiles').select('name,photo_url').eq('id', otherUid).single()) : null;
+  const title = rm.type === 'batch' ? rm.batches?.name : (otherProf?.name || 'Direct Chat');
   const isRoomAdmin = rm.type === 'batch' && (rm.batches?.teacher_id === me.id || rm.batches?.cr_user_id === me.id);
   const isQuiet = !!rm.only_admins_can_send;
   const canSend = !isQuiet || isRoomAdmin;
   view.isRoomAdmin = isRoomAdmin;
   const anns = rm.batch_id ? await q(sb.from('announcements').select('*').eq('batch_id', rm.batch_id).order('created_at', { ascending: false }).limit(2)) : [];
 
+  const av = rm.type === 'batch'
+    ? `<div class="chat-grp-av" style="width:40px;height:40px;font-size:18px" aria-hidden="true">👥</div>`
+    : avatarHtml(otherProf?.photo_url, title, 40);
+
   shell(`<button class="back" onclick="replyTarget=null;chatTab='all';chatQ='';go('chat')">← All Chats</button>
     <div class="page-head" style="margin-bottom:8px">
-      <div><h2>${esc(title)}</h2><div class="page-sub">Private Storage · Text, Voice, Photo, PDF, Word &amp; Notes</div></div>
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        ${av}
+        <div style="min-width:0">
+          <h2 style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</h2>
+          <div id="chatPresence" class="page-sub" style="margin:0">${rm.type === 'batch' ? 'Batch Group · Private Storage' : 'Direct Chat · Private Storage'}</div>
+        </div>
+      </div>
       <div class="badges">
         ${isRoomAdmin ? `<button class="btn sm ${isQuiet ? 'danger' : 'ghost'}" onclick="toggleQuiet('${id}',${!isQuiet})">${isQuiet ? '🔇 Quiet ON' : '🔊 All Chat'}</button>` : ''}
         ${isRoomAdmin ? `<button class="btn sm gold" onclick="postAnnouncement('${rm.batch_id}','${rm.batches.teacher_id}')">+ Pin Notice</button>` : ''}
@@ -1256,7 +1940,11 @@ async function chatView() {
       </div>
       <input id="chatSearch" value="${esc(chatQ)}" placeholder="Search messages or notes..." oninput="setChatQ(this.value,'${id}')" style="margin:0;max-width:220px;padding:6px 10px;font-size:12.5px">
     </div>
-    <div id="msgs" class="msgs"></div>
+    <div style="position:relative">
+      <div id="msgs" class="msgs"></div>
+      <button type="button" id="scrollBotBtn" class="scroll-bot-btn" style="display:none" onclick="scrollMsgsBottom()" title="Jump to latest">↓</button>
+    </div>
+    <div id="typingBar" class="typing-bar" style="display:none"></div>
     <div id="replyBar" class="reply-bar" style="display:none">
       <div style="min-width:0;flex:1"><b id="replyWho"></b>: <span id="replyPrev" class="muted"></span></div>
       <button type="button" class="link" style="padding:0" onclick="clearReply()">✕</button>
@@ -1268,18 +1956,119 @@ async function chatView() {
         <button type="button" class="btn sm" onclick="stopAndSendVoice('${id}')">Send Voice</button>
       </div>
     </div>
+    ${canSend && mode === 'teacher' ? `<div class="quick-replies">${TEACHER_QUICK_REPLIES.map(t => `<button type="button" class="qr-chip" onclick="useQuickReply(${jsq(t)})">${esc(t)}</button>`).join('')}</div>` : ''}
     ${canSend ? `<div class="composer">
       <input type="file" id="cf" hidden accept="*/*" onchange="pickFile('${id}')">
       <button type="button" class="plus" onclick="document.getElementById('cf').click()" title="Attach Photo, PDF, Word, Excel, Notes (max 20MB)">+</button>
       <button type="button" id="micBtn" class="mic-btn" onclick="toggleVoice('${id}')" title="Record Voice Message">🎙️</button>
-      <input id="mt" placeholder="Write message, note, or attach any file..." style="margin:0" onkeydown="if(event.key==='Enter')sendMsg('${id}')">
+      <textarea id="mt" rows="1" class="chat-ta" placeholder="Write message, note, or attach file..." oninput="onChatInput('${id}')" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg('${id}');}"></textarea>
       <button type="button" class="btn" onclick="sendMsg('${id}')">Send</button>
     </div>` : `<div class="quiet-banner">🔇 Quiet Mode is ON — Only Teacher &amp; CR can send messages right now.</div>`}`);
+
   await loadMsgs(id);
+  const msgsEl = document.getElementById('msgs');
+  if (msgsEl) {
+    msgsEl.onscroll = () => {
+      const btn = document.getElementById('scrollBotBtn');
+      if (!btn) return;
+      const dist = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight;
+      btn.style.display = dist > 180 ? 'flex' : 'none';
+    };
+  }
+
   if (ch) sb.removeChannel(ch);
-  ch = sb.channel('room-' + id)
+  typingTimerMap = {};
+  ch = sb.channel('room-' + id, { config: { presence: { key: me.id } } })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: 'room_id=eq.' + id }, () => loadMsgs(id))
-    .subscribe();
+    .on('broadcast', { event: 'typing' }, ({ payload }) => {
+      if (!payload || payload.uid === me.id) return;
+      if (typingTimerMap[payload.uid]) clearTimeout(typingTimerMap[payload.uid].t);
+      typingTimerMap[payload.uid] = {
+        name: payload.name || 'Someone',
+        t: setTimeout(() => { delete typingTimerMap[payload.uid]; renderTypingBar(); }, 3000)
+      };
+      renderTypingBar();
+    })
+    .on('presence', { event: 'sync' }, () => {
+      const st = ch.presenceState();
+      const onlineIds = Object.keys(st || {});
+      const pEl = document.getElementById('chatPresence');
+      if (!pEl) return;
+      if (rm.type === 'direct') {
+        const isOtherOn = otherUid && onlineIds.includes(otherUid);
+        pEl.innerHTML = isOtherOn ? '<span class="online-dot"></span> Online now' : 'Direct Chat · Private Storage';
+      } else {
+        const cnt = onlineIds.length;
+        pEl.innerHTML = cnt > 1 ? `<span class="online-dot"></span> ${cnt} members online` : 'Batch Group · Private Storage';
+      }
+    })
+    .subscribe(async status => {
+      if (status === 'SUBSCRIBED') {
+        try { await ch.track({ uid: me.id, name: prof?.name || 'User' }); } catch (_) {}
+      }
+    });
+}
+function renderTypingBar() {
+  const el = document.getElementById('typingBar');
+  if (!el) return;
+  const names = Object.values(typingTimerMap).map(x => x.name.split(' ')[0]);
+  if (!names.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'flex';
+  el.innerHTML = `<span class="typing-dots"><i></i><i></i><i></i></span> <span>${esc(names.slice(0, 2).join(', '))} ${names.length > 1 ? 'are' : 'is'} typing…</span>`;
+}
+function setInboxFilter(f) {
+  chatInboxFilter = f;
+  if (chatInboxCache) {
+    const root = document.getElementById('chatInboxRoot');
+    if (root) { root.innerHTML = renderProChatInbox({ ...chatInboxCache, me, filter: chatInboxFilter, query: chatInboxQ }); return; }
+  }
+  draw();
+}
+function setInboxQuery(v) {
+  chatInboxQ = v;
+  if (chatInboxCache) {
+    const root = document.getElementById('chatInboxRoot');
+    if (root) {
+      root.innerHTML = renderProChatInbox({ ...chatInboxCache, me, filter: chatInboxFilter, query: chatInboxQ });
+      const inp = document.getElementById('inboxSearch');
+      if (inp) { inp.focus(); inp.setSelectionRange(v.length, v.length); }
+      return;
+    }
+  }
+  draw();
+}
+function onChatInput(roomId) {
+  const ta = document.getElementById('mt');
+  if (ta) {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 110) + 'px';
+  }
+  const now = Date.now();
+  if (ch && now - lastTypingSent > 1800) {
+    lastTypingSent = now;
+    ch.send({ type: 'broadcast', event: 'typing', payload: { uid: me.id, name: prof?.name || 'User' } });
+  }
+}
+function useQuickReply(text) {
+  const ta = document.getElementById('mt');
+  if (!ta) return;
+  ta.value = text;
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 110) + 'px';
+  ta.focus();
+}
+function scrollMsgsBottom() {
+  const el = document.getElementById('msgs');
+  if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+}
+async function openChatPhoto(path, caption) {
+  const u = await getSigned(path);
+  if (u) openImageLightbox(u, caption || 'Photo');
+  else toast('Could not load photo', 'bad');
+}
+function copyChatMsg(msgId) {
+  const m = roomCacheMsgs.find(x => x.id === msgId);
+  if (m?.body) copyChatText(m.body);
 }
 async function postAnnouncement(bid, tid) {
   const r = await ask('Pin Batch Notice (Auto-Notifies All)', [
@@ -1338,18 +2127,39 @@ function renderMsgList(id) {
     const mine = m.sender_id === me.id;
     const canDel = mine || view.isRoomAdmin || prof?.is_developer;
     const parent = m.reply_to_id ? byId[m.reply_to_id] : null;
-    const quoteHtml = parent ? `<div class="reply-quote"><b>${esc(parent.profiles?.name || 'User')}:</b> ${esc(parent.file_name || (parent.body || '').slice(0, 70))}</div>` : '';
+    const quoteHtml = parent ? `<div class="reply-quote" style="cursor:pointer" onclick="scrollToMsg(${parent.id})" title="Jump to message"><b>${esc(parent.profiles?.name || 'User')}:</b> ${esc(parent.file_name || (parent.body || '').slice(0, 70))}</div>` : '';
 
-    let content = esc(m.body);
+    let isInvite = false;
+    let content = linkifyEscaped(esc(m.body)).replace(/\n/g, '<br>');
+    if (!m.file_url && typeof m.body === 'string' && m.body.startsWith('[TUITLY_INVITE|')) {
+      const endIdx = m.body.indexOf(']');
+      if (endIdx > 0) {
+        const parts = m.body.slice(15, endIdx).split('|');
+        const invBid = (parts[0] || '').trim(), invCode = (parts[1] || '').trim(), invName = (parts[2] || 'Tuition').trim();
+        const invNote = m.body.slice(endIdx + 1).trim();
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invBid);
+        if (isUuid) {
+          isInvite = true;
+          content = `<div style="background:${mine ? 'rgba(255,255,255,.14)' : '#F0FDF4'};border:1px solid ${mine ? 'rgba(255,255,255,.35)' : '#BBF7D0'};border-radius:12px;padding:10px 12px;min-width:210px">
+            <div style="font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;opacity:.85;margin-bottom:3px">🎓 Tuition Invitation</div>
+            <div style="font-size:14.5px;font-weight:800;margin-bottom:4px">${esc(invName)}</div>
+            ${invNote ? `<div style="font-size:12.5px;opacity:.92;margin-bottom:9px;line-height:1.4">${esc(invNote)}</div>` : ''}
+            ${mine
+              ? `<div style="font-size:11.5px;font-weight:700;opacity:.9">✓ Invitation sent · Student can join with 1 tap</div>`
+              : `<button type="button" class="btn sm full" data-accept-bid="${esc(invBid)}" data-accept-code="${esc(invCode)}" data-accept-name="${esc(invName)}">✓ Accept &amp; Join Tuition</button>`}
+          </div>`;
+        }
+      }
+    }
     if (m.file_url) {
       if (isVoiceFile(m.file_name)) {
         content = `<div style="font-size:11.5px;font-weight:700;margin-bottom:2px">🎙️ Voice Note ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</div><audio class="msg-audio" controls data-signed-media="${esc(m.file_url)}"></audio>`;
       } else if (m.msg_type === 'image') {
-        content = `<img class="msg-img" alt="${esc(m.file_name || 'Photo')}" data-signed-img="${esc(m.file_url)}" onclick="openFile('${esc(m.file_url)}')">`
+        content = `<img class="msg-img" alt="${esc(m.file_name || 'Photo')}" data-signed-img="${esc(m.file_url)}" onclick="openChatPhoto(${jsq(m.file_url)},${jsq(m.file_name || 'Photo')})">`
           + `<div style="font-size:11px;opacity:.8;margin-top:3px">${esc(m.file_name || 'Photo')} ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</div>`;
       } else {
         const ext = fileExtBadge(m.file_name);
-        content = `<button type="button" class="msg-file" onclick="openFile('${esc(m.file_url)}')">
+        content = `<button type="button" class="msg-file" onclick="openFile(${jsq(m.file_url)})">
           <span class="file-badge">${esc(ext)}</span>
           <div style="min-width:0;flex:1"><div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file_name || 'Attachment')}</div>
           <div style="font-size:11px;opacity:.75">${fmtBytes(m.file_size) || 'Tap to open / download'}</div></div>
@@ -1365,14 +2175,15 @@ function renderMsgList(id) {
       return `<button type="button" class="react-btn ${hasMe ? 'mine' : ''}" onclick="reactMsg(${m.id},'${em}','${id}')">${em}${arr.length ? ' ' + arr.length : ''}</button>`;
     }).join('');
 
-    return `${divider}<div class="msg ${mine ? 'me' : ''}">
+    return `${divider}<div class="msg ${mine ? 'me' : ''}" data-msg-id="${m.id}">
       <small>${esc(m.profiles?.name || '')}</small>
       ${quoteHtml}
-      ${content}
+      <div class="msg-txt">${content}</div>
       <div class="msg-meta">
-        <span>${fmtMsgTime(m.created_at)}</span>
+        <span>${fmtMsgTime(m.created_at)}${mine ? ' · ✓' : ''}</span>
         <span style="display:flex;gap:8px">
           <button type="button" class="msg-act-link" onclick="setReply(${m.id})">Reply</button>
+          ${(!m.file_url && !isInvite && m.body) ? `<button type="button" class="msg-act-link" onclick="copyChatMsg(${m.id})">Copy</button>` : ''}
           ${canDel ? `<button type="button" class="msg-act-link" onclick="deleteMsg(${m.id},'${id}')">Delete</button>` : ''}
         </span>
       </div>
@@ -1380,6 +2191,10 @@ function renderMsgList(id) {
     </div>`;
   }).join('') || '<p class="muted" style="text-align:center;padding:24px 0">No matching messages or files.</p>';
 
+  el.onclick = e => {
+    const btn = e.target.closest('[data-accept-bid]');
+    if (btn) acceptChatInvite(btn.dataset.acceptBid, btn.dataset.acceptCode || '', btn.dataset.acceptName || 'Tuition');
+  };
   el.lastElementChild?.scrollIntoView();
   el.querySelectorAll('[data-signed-img]').forEach(async imgEl => { const u = await getSigned(imgEl.dataset.signedImg); if (u) imgEl.src = u; });
   el.querySelectorAll('[data-signed-media]').forEach(async audEl => { const u = await getSigned(audEl.dataset.signedMedia); if (u) audEl.src = u; });
@@ -1387,6 +2202,7 @@ function renderMsgList(id) {
 
 async function loadMsgs(id) {
   roomCacheMsgs = await q(sb.from('messages').select('*,profiles(name)').eq('room_id', id).order('id').limit(200));
+  if (roomCacheMsgs.length) markRoomSeen(id, roomCacheMsgs[roomCacheMsgs.length - 1].id);
   renderMsgList(id);
 }
 function setChatTab(t, id) { chatTab = t; draw(); }
@@ -1406,6 +2222,7 @@ function clearReply() { replyTarget = null; const bar = document.getElementById(
 async function sendMsg(id) {
   const el = document.getElementById('mt'), body = el.value.trim(); if (!body) return;
   el.value = '';
+  el.style.height = 'auto';
   const payload = { room_id: id, body };
   if (replyTarget) payload.reply_to_id = replyTarget.id;
   clearReply();
@@ -1435,7 +2252,8 @@ async function toggleQuiet(roomId, nextVal) {
 
 async function pickFile(id) {
   const input = document.getElementById('cf');
-  const f = input.files[0]; if (!f) return;
+  let f = input.files[0]; if (!f) return;
+  if (flagOn('image_compress') && /^image\//.test(f.type || '')) f = await compressImage(f, 1280, 0.78);
   input.value = '';
   if (f.size > 20 * 1048576) return toast('Max file size is 20 MB', 'bad');
   toast('Uploading ' + f.name + '...');
@@ -1508,22 +2326,29 @@ async function profileView() {
   tpSubQ = '';
   const other = mode === 'teacher' ? 'student' : 'teacher';
 
-  shell(`<div class="card" style="max-width:740px">
-    <div class="prof-hero">
+  const comp = calcProfileCompletion({ prof, contact: c, tpd, spd, tp, sp });
+  shell(`<div class="card" style="max-width:760px">
+    <div class="prof-hero prof-hero-pro">
       <div id="avatarPreview">${avatarHtml(prof.photo_url, prof.name, 'lg')}</div>
       <div style="flex:1;min-width:200px">
         <h2 style="margin:0">${esc(prof.name || 'Your Profile')}</h2>
         <div class="badges" style="margin-top:5px">
           ${(prof.roles || []).map(r => tag(r)).join('')}
           ${tpd?.is_verified ? tag('verified') : ''}
+          ${tpd?.is_featured ? '<span class="tag warn">⭐ Featured</span>' : ''}
         </div>
         <div class="muted" style="margin-top:4px">📍 ${esc(prof.area || 'Set your area below')}</div>
       </div>
-      <div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         <input type="file" id="avFile" accept="image/*" hidden onchange="uploadAvatar()">
         <button type="button" class="btn sm ghost" onclick="document.getElementById('avFile').click()">📷 Change Photo</button>
+        ${tp ? `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          <button type="button" class="btn sm ghost" onclick="go('teacherProfile',{id:'${me.id}'})">👁️ Public View</button>
+          ${flagOn('visiting_card') ? `<button type="button" class="btn sm gold" onclick="onOpenVisitingCard()">🪪 Card</button>` : ''}
+        </div>` : ''}
       </div>
     </div>
+    ${renderProfileProgress(comp)}
 
     <div class="prof-sec">
       <div class="prof-sec-title">👤 Basic Info &amp; Contact</div>
@@ -1569,7 +2394,7 @@ async function profileView() {
       <div class="days">
         ${[['6-8', 'Class 6–8'], ['9-10', 'Class 9–10 (SSC)'], ['hsc', 'HSC (11–12)']].map(([lv, lb]) => `<label><input type="checkbox" name="tlv" value="${lv}" ${(tpd.levels || []).includes(lv) ? 'checked' : ''}> ${lb}</label>`).join('')}
       </div>
-      <div class="sub-picker" style="background:#fff">
+      <div class="sub-picker" style="background:var(--bg)">
         <div class="loc-head"><label style="margin:0">Subject Specialist (Select Multiple)</label><span class="muted" id="tpSubCount">${tpSelectedSubs.length} selected</span></div>
         <div id="tpSelChips" class="sub-sel-chips"></div>
         <input id="tpSubSearch" placeholder="Search Physics, Math, গণিত, ICT..." oninput="filterTpSubs(this.value)" style="margin-bottom:6px">
@@ -1604,13 +2429,23 @@ async function profileView() {
       </div>
     </div>` : ''}
 
+    ${tp && flagOn('privacy_controls') ? `<div class="card" style="background:var(--bg)">
+      <label style="margin-top:0">🔒 Phone &amp; WhatsApp Privacy (Who can see your contact number?)</label>
+      <select id="t_pvis" style="margin:0">
+        <option value="enrolled" ${(tpd?.phone_visibility || 'enrolled') === 'enrolled' ? 'selected' : ''}>Only My Enrolled Students (Recommended)</option>
+        <option value="everyone" ${tpd?.phone_visibility === 'everyone' ? 'selected' : ''}>Everyone in Explore</option>
+        <option value="hidden" ${tpd?.phone_visibility === 'hidden' ? 'selected' : ''}>Hidden (In-App Chat Only)</option>
+      </select>
+    </div>` : ''}
+    ${tp && flagOn('teacher_nid_verify') ? renderTeacherVerifyCard(tpd) : ''}
+    ${flagOn('referral_system') ? renderReferralCard(prof, 0) : ''}
     <div class="row" style="flex-wrap:wrap">
       <button class="btn" onclick="saveProfile()">💾 Save Full Profile</button>
       <button class="btn gold" onclick="enableMobilePush()">🔔 ${('Notification' in window && Notification.permission === 'granted') ? 'Mobile Push Active' : 'Enable Mobile Push'}</button>
     </div>
     <div class="row" style="margin-top:8px">
       ${tp && sp ? '' : `<button class="btn ghost" onclick="chooseRole('${other}',true)">Also Enable ${other.toUpperCase()} Mode</button>`}
-      <button class="btn danger" onclick="signOut()">Sign Out</button>
+      <button class="btn danger" onclick="signOut()">Sign Out</button> <a class="btn ghost" href="privacy.html" target="_blank" rel="noopener">🔒 Privacy Policy</a>
     </div>
   </div>`);
   if (tp && tpd) renderTpSubs();
@@ -1635,7 +2470,8 @@ function toggleTpSub(id) { const i = tpSelectedSubs.indexOf(id); if (i >= 0) tpS
 function filterTpSubs(v) { tpSubQ = v; renderTpSubs(); }
 
 async function uploadAvatar() {
-  const f = document.getElementById('avFile')?.files[0]; if (!f) return;
+  let f = document.getElementById('avFile')?.files[0]; if (!f) return;
+  if (flagOn('image_compress')) f = await compressImage(f, 640, 0.82);
   if (f.size > 5 * 1048576) return toast('Photo must be under 5 MB', 'bad');
   toast('Uploading profile photo...');
   const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1665,7 +2501,7 @@ async function saveProfile() {
       teaching_mode: val('t_mode') || 'both',
       levels: tlv,
       subject_ids: [...tpSelectedSubs],
-      free_slots: val('t_slots') || '',
+      free_slots: val('t_slots') || '', ...(document.getElementById('t_pvis') ? { phone_visibility: val('t_pvis') } : {}),
       bio: val('tb') || null,
       show_phone_public: !!document.getElementById('tpub')?.checked
     }).eq('user_id', me.id);
@@ -1690,16 +2526,31 @@ async function saveProfile() {
 async function adminView() {
   if (!prof.is_developer) return go('home');
   const [us, rp, ps] = await Promise.all([
-    q(sb.from('profiles').select('id,name,roles,status,teacher_profiles(is_verified)').order('created_at', { ascending: false }).limit(60)),
+    q(sb.from('profiles').select('id,name,roles,status,teacher_profiles(is_verified,is_featured,verification_status,verification_doc_url)').order('created_at', { ascending: false }).limit(60)),
     q(sb.from('reports').select('*').eq('status', 'open').order('created_at')),
     q(sb.from('platform_settings').select('*').eq('id', 1).single())
   ]);
-  shell(`<div class="page-head"><div><h2>Developer Super-Admin</h2><div class="page-sub">Users, teacher verification, reports &amp; future commission control</div></div></div>
+  const pendingVerify = us.filter(u => { const t = [].concat(u.teacher_profiles || [])[0]; return t?.verification_status === 'pending' && t?.verification_doc_url; });
+  shell(`<div class="page-head"><div><h2>Developer Super-Admin</h2><div class="page-sub">Feature switches, teacher verification, users, reports &amp; future commission control</div></div></div>
+  ${renderAdminFeatureFlags({ ...DEFAULT_FLAGS, ...(ps.feature_flags || {}) })}
+  ${pendingVerify.length ? `<div class="card" style="border-left:4px solid var(--gold);margin-bottom:14px">
+    <h3 style="margin-top:0">🪪 Pending Teacher NID Verifications (${pendingVerify.length})</h3>
+    <div class="grid2">${pendingVerify.map(u => {
+      const t = [].concat(u.teacher_profiles || [])[0];
+      return `<div class="card" style="margin:0"><div class="badges"><b>${esc(u.name)}</b>${tag('Pending Review', 'warn')}</div>
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn sm ghost" onclick="onOpenVerifyDoc(${jsq(t.verification_doc_url)})">👁️ View NID/ID</button>
+          <button class="btn sm" onclick="onDecideVerify('${u.id}',true)">✔ Approve</button>
+          <button class="btn sm danger" onclick="onDecideVerify('${u.id}',false)">✕ Reject</button>
+        </div></div>`;
+    }).join('')}</div>
+  </div>` : ''}
   <div class="card" style="max-width:560px">
     <h3 style="margin-top:0">Future Teacher Commission (Currently ${ps.commission_enabled ? 'ON' : 'OFF'})</h3>
     <div class="row">
       <div><label>Commission Enabled</label><select id="ac_en"><option value="false" ${!ps.commission_enabled ? 'selected' : ''}>OFF (100% Free)</option><option value="true" ${ps.commission_enabled ? 'selected' : ''}>ON</option></select></div>
       <div><label>Commission %</label><input id="ac_pc" type="number" value="${ps.commission_percent}"></div>
+      <div><label>Free Batch Limit</label><input id="ac_bl" type="number" value="${ps.free_batch_limit ?? 999}"></div>
     </div>
     <button class="btn sm" onclick="saveSettings()">Save Settings</button>
   </div>
@@ -1709,7 +2560,7 @@ async function adminView() {
     return `<div class="card" style="margin:0"><div class="badges"><b>${esc(u.name)}</b>${tag(u.status)}${t?.is_verified ? tag('verified') : ''}</div>
       <div class="muted" style="margin-top:4px">${esc(u.roles.join(', '))}</div>
       <div style="margin-top:8px"><button class="link" onclick="setUserStatus('${u.id}','${on ? 'suspended' : 'active'}')">${on ? 'Suspend' : 'Activate'}</button>
-      ${t ? `<button class="link" onclick="setVerified('${u.id}',${!t.is_verified})">${t.is_verified ? 'Remove Badge' : 'Verify Teacher'}</button>` : ''}</div></div>`;
+      ${t ? `<button class="link" onclick="setVerified('${u.id}',${!t.is_verified})">${t.is_verified ? 'Remove Badge' : 'Verify Teacher'}</button> <button class="link" onclick="setFeatured('${u.id}',${!t.is_featured})">${t.is_featured ? 'Unfeature' : '⭐ Feature'}</button>` : ''}</div></div>`;
   }).join('')}</div>
   <h3>NCTB Subject Manager (${allSubs.length} subjects)</h3>
   <div class="card">
@@ -1739,14 +2590,141 @@ async function addSubjectAdmin() {
   await refreshMeta(); toast('Subject added!', 'ok'); draw();
 }
 async function saveSettings() {
-  await q(sb.from('platform_settings').update({ commission_enabled: val('ac_en') === 'true', commission_percent: +val('ac_pc') || 0 }).eq('id', 1));
+  await q(sb.from('platform_settings').update({ commission_enabled: val('ac_en') === 'true', commission_percent: +val('ac_pc') || 0, free_batch_limit: +val('ac_bl') || 999 }).eq('id', 1)); freeBatchLimit = +val('ac_bl') || 999;
   toast('Platform settings saved!', 'ok'); draw();
 }
 async function setUserStatus(id, status) { await q(sb.from('profiles').update({ status }).eq('id', id)); draw(); }
 async function setVerified(id, v) { await q(sb.from('teacher_profiles').update({ is_verified: v }).eq('user_id', id)); draw(); }
 async function resolveReport(id) { await q(sb.from('reports').update({ status: 'resolved' }).eq('id', id)); draw(); }
 
-Object.assign(window, { go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview });
+
+function onToggleTheme() { toggleTheme(flagOn('dark_mode')); draw(); }
+async function onOpenHoliday() {
+  const bs = await q(sb.from('batches').select('id,name').eq('teacher_id', me.id).neq('status', 'archived').order('name'));
+  if (!bs.length) return toast('Create a batch first', 'bad');
+  await openHolidayModal(sb, q, bs, () => draw());
+}
+async function onOpenReceipt(feeId, batchName, studentName, studentPhone) {
+  const f = await q(sb.from('fees').select('*').eq('id', feeId).single());
+  openFeeReceipt({ fee: f, batchName, teacherName: prof?.name || 'Teacher', studentName, studentPhone });
+}
+async function onCreateExam(bid) { await createExamModal(sb, me, allSubs, bid, () => draw()); }
+async function onEnterMarks(eid, bid, title, tm) { await enterMarksModal(sb, q, eid, bid, title, tm, () => draw()); }
+async function deleteExam(eid) {
+  if (!await ask('Delete this exam?', [{ type: 'note', label: 'Removes this exam and all entered student marks.' }], 'Delete')) return;
+  await q(sb.from('exams').delete().eq('id', eid));
+  toast('Exam deleted'); draw();
+}
+async function onOpenProgressReport(mid, bid) { await openProgressReport(sb, q, prof, mid, bid); }
+async function onOpenGuardianLink(mid, sname, phone, bname) { await openGuardianLinkModal(sb, mid, sname, phone, bname); }
+async function onUploadVerifyDoc(el) { await uploadTeacherVerifyDoc(sb, me, el, () => draw()); }
+async function onOpenVerifyDoc(path) { await openVerifyDoc(sb, path); }
+async function onDecideVerify(uid, approve) {
+  let note = null;
+  if (!approve) {
+    const r = await ask('Reject Verification', [{ name: 'n', label: 'Reason for teacher (optional)', placeholder: 'e.g., Photo is blurry, please re-upload' }], 'Reject');
+    if (!r) return;
+    note = r.n || null;
+  }
+  await q(sb.from('teacher_profiles').update({
+    is_verified: approve,
+    verification_status: approve ? 'approved' : 'rejected',
+    verification_note: note
+  }).eq('user_id', uid));
+  await sb.from('notifications').insert({
+    user_id: uid,
+    title: approve ? '✔ Teacher Verification Approved!' : 'Verification Update',
+    body: approve ? 'Congratulations! Your Tuitly Verified Teacher badge is now active.' : ('Please re-upload your ID.' + (note ? ' Note: ' + note : '')),
+    type: 'system'
+  });
+  toast(approve ? 'Teacher verified!' : 'Verification rejected', 'ok');
+  draw();
+}
+async function saveFeatureFlags() {
+  const next = {};
+  document.querySelectorAll('.flag-chk[data-flag]').forEach(el => { next[el.dataset.flag] = el.checked; });
+  const { error } = await sb.from('platform_settings').update({ feature_flags: next }).eq('id', 1);
+  if (error) return toast(error.message.includes('feature_flags') ? 'Run Tuitly_V18_FeatureFlags_and_ProSuite.sql in Supabase first' : error.message, 'bad');
+  appFlags = { ...DEFAULT_FLAGS, ...next };
+  applyTheme(isFlag(appFlags, 'dark_mode'));
+  toast('Feature switches saved & applied!', 'ok');
+  draw();
+}
+
+
+function onToggleLang() { toggleLang(); draw(); }
+async function onOpenVisitingCard(tid) {
+  const [p, tRow] = await Promise.all([
+    q(sb.from('profiles').select('*').eq('id', tid).single()),
+    q(sb.from('teacher_profiles').select('*').eq('user_id', tid).maybeSingle())
+  ]);
+  const subsText = (tRow?.subject_ids || []).map(id => subName(id)).filter(Boolean).join(', ');
+  await openVisitingCardModal(p, tRow, subsText, tid);
+}
+async function onAddHomework(bid) { await addHomeworkModal(sb, me, bid, () => draw()); }
+async function onReviewHomework(hid, title) { await reviewHomeworkModal(sb, hid, title, () => draw()); }
+async function onDeleteHomework(hid) {
+  if (!await ask('Delete this homework?', [{ type: 'note', label: 'Removes this assignment and submissions.' }], 'Delete')) return;
+  await q(sb.from('homeworks').delete().eq('id', hid));
+  toast('Homework deleted'); draw();
+}
+async function onAddChapter(bid) {
+  const r = await ask('📖 Add Syllabus Chapter', [
+    { name: 'sj', label: 'Subject (optional)', placeholder: 'e.g., Physics 1st Paper' },
+    { name: 'ch', label: 'Chapter Title', placeholder: 'e.g., Ch-2 Vector' }
+  ], 'Add Chapter');
+  if (!r || !r.ch) return;
+  const { error } = await sb.from('syllabus_chapters').insert({ batch_id: bid, teacher_id: me.id, subject_name: r.sj || null, chapter_title: r.ch });
+  if (error) return toast(error.message, 'bad');
+  toast('Chapter added!', 'ok'); draw();
+}
+async function onCycleChapter(cid, nextSt) {
+  await q(sb.from('syllabus_chapters').update({ status: nextSt, updated_at: new Date().toISOString() }).eq('id', cid));
+  toast('Chapter status updated!', 'ok'); draw();
+}
+async function onDeleteChapter(cid) {
+  await q(sb.from('syllabus_chapters').delete().eq('id', cid));
+  toast('Chapter removed'); draw();
+}
+async function onAddExpense() {
+  const r = await ask('💸 Record Teaching Expense', [
+    { name: 'dt', type: 'date', label: 'Date', value: today() },
+    { name: 'cat', type: 'select', label: 'Category', value: 'Transport', options: [['Transport', 'Transport / Bus / Rickshaw'], ['Printing/Sheets', 'Printing / Sheets'], ['Room Rent', 'Room Rent'], ['Internet/Tools', 'Internet / Tools'], ['Other', 'Other']] },
+    { name: 'amt', type: 'number', label: 'Amount (৳)', placeholder: 'e.g., 250' },
+    { name: 'nt', label: 'Note (optional)', placeholder: 'e.g., HSC Physics sheet photocopy' }
+  ], 'Save Expense');
+  if (!r || !(+r.amt > 0)) return;
+  const { error } = await sb.from('teacher_expenses').insert({ teacher_id: me.id, expense_date: r.dt || today(), category: r.cat, amount: +r.amt, note: r.nt || null });
+  if (error) return toast(error.message.includes('teacher_expenses') ? 'Run Tuitly_V19_MegaPro_Patch.sql in Supabase first' : error.message, 'bad');
+  toast('Expense saved!', 'ok'); draw();
+}
+async function onDeleteExpense(id) {
+  await q(sb.from('teacher_expenses').delete().eq('id', id));
+  toast('Expense removed'); draw();
+}
+async function onExportFeesCsv() {
+  const fs = await q(sb.from('fees').select('*,batches(name),batch_members(display_name)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(500));
+  downloadCsv('Tuitly-Fees-' + today() + '.csv',
+    ['Batch', 'Student', 'Period', 'Amount Due', 'Discount', 'Amount Paid', 'Remaining Due', 'Status'],
+    fs.map(f => [f.batches?.name || '', f.batch_members?.display_name || 'Full Batch', f.billing_period, f.amount_due, f.discount, f.amount_paid, Math.max(0, +f.amount_due - +f.discount - +f.amount_paid), f.status])
+  );
+}
+async function onExportBackup() { await exportFullBackup(sb, me); }
+
+
+async function onOpenBroadcast() { await openBroadcastModal(sb, () => draw()); }
+async function onOpenAttRegister(bid) {
+  const b = await q(sb.from('batches').select('*').eq('id', bid).single());
+  await openAttendanceRegisterModal(sb, q, b);
+}
+async function onSubmitHomework(hid, title) { await submitHomeworkModal(sb, me, hid, title, () => draw()); }
+async function setFeatured(id, v) {
+  const { error } = await sb.from('teacher_profiles').update({ is_featured: v }).eq('user_id', id);
+  if (error) return toast(error.message.includes('is_featured') ? 'Run Tuitly_V20_Ultimate_Patch.sql in Supabase first' : error.message, 'bad');
+  toast(v ? 'Teacher featured!' : 'Removed from featured', 'ok'); draw();
+}
+
+Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);

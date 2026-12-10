@@ -1,0 +1,281 @@
+-- ============================================================================
+-- TUITLY V18 — ADMIN FEATURE FLAGS + PRO SUITE (Holiday, Receipt, Exams,
+--              Guardian Portal, Teacher NID Verification)
+-- Run ONCE in Supabase Dashboard -> SQL Editor -> New Query (after V17 patch).
+-- 100% Idempotent & Security-Hardened (৳0/month).
+-- ============================================================================
+
+-- 1. ADMIN FEATURE FLAGS on platform_settings
+-- Default ON: dark_mode, today_dashboard, holiday_calendar
+-- Default OFF (Admin can flip ON anytime in 1 click): fee_receipt, exam_marks, guardian_link, teacher_nid_verify
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS feature_flags jsonb NOT NULL DEFAULT '{
+    "dark_mode": true,
+    "today_dashboard": true,
+    "holiday_calendar": true,
+    "fee_receipt": false,
+    "exam_marks": false,
+    "guardian_link": false,
+    "teacher_nid_verify": false
+  }'::jsonb;
+
+UPDATE public.platform_settings
+SET feature_flags = '{
+  "dark_mode": true,
+  "today_dashboard": true,
+  "holiday_calendar": true,
+  "fee_receipt": false,
+  "exam_marks": false,
+  "guardian_link": false,
+  "teacher_nid_verify": false
+}'::jsonb || COALESCE(feature_flags, '{}'::jsonb)
+WHERE id = 1;
+
+-- 2. HOLIDAY CALENDAR (Bulk Class Off across Teacher's Batches)
+CREATE TABLE IF NOT EXISTS public.holidays (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  teacher_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  start_date date NOT NULL,
+  end_date date NOT NULL,
+  batch_ids uuid[],
+  affected_count int NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.holidays ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS hol_all ON public.holidays;
+CREATE POLICY hol_all ON public.holidays FOR ALL TO authenticated
+  USING (teacher_id = auth.uid() OR public.is_developer())
+  WITH CHECK (teacher_id = auth.uid());
+
+CREATE OR REPLACE FUNCTION public.apply_bulk_holiday(
+  p_title text,
+  p_start date,
+  p_end date,
+  p_batch_ids uuid[] DEFAULT NULL
+)
+RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_cnt int := 0;
+  v_tname text;
+  v_clean text := NULLIF(trim(COALESCE(p_title, '')), '');
+  v_affected_batches uuid[];
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'login required'; END IF;
+  IF v_clean IS NULL THEN RAISE EXCEPTION 'holiday title required'; END IF;
+  IF p_end < p_start THEN RAISE EXCEPTION 'end date must be on or after start date'; END IF;
+  IF (p_end - p_start) > 60 THEN RAISE EXCEPTION 'holiday range cannot exceed 60 days'; END IF;
+
+  WITH upd AS (
+    UPDATE public.class_sessions cs
+    SET status = 'cancelled',
+        missed_policy = NULL,
+        reason = 'Holiday: ' || v_clean,
+        changed_by = auth.uid()
+    WHERE cs.teacher_id = auth.uid()
+      AND cs.status = 'scheduled'
+      AND cs.session_date BETWEEN p_start AND p_end
+      AND (p_batch_ids IS NULL OR cardinality(p_batch_ids) = 0 OR cs.batch_id = ANY(p_batch_ids))
+    RETURNING cs.batch_id
+  )
+  SELECT count(*)::int, array_agg(DISTINCT batch_id)
+  INTO v_cnt, v_affected_batches
+  FROM upd;
+
+  INSERT INTO public.holidays(teacher_id, title, start_date, end_date, batch_ids, affected_count)
+  VALUES (auth.uid(), v_clean, p_start, p_end, p_batch_ids, COALESCE(v_cnt, 0));
+
+  -- Notify linked active students in affected batches
+  IF v_affected_batches IS NOT NULL AND cardinality(v_affected_batches) > 0 THEN
+    SELECT COALESCE(NULLIF(trim(name), ''), 'Your teacher') INTO v_tname FROM public.profiles WHERE id = auth.uid();
+    INSERT INTO public.notifications(user_id, title, body, type, ref_id)
+    SELECT DISTINCT bm.student_id,
+      'Holiday Notice: ' || v_clean,
+      v_tname || ' marked classes OFF (' || to_char(p_start, 'DD Mon') ||
+        CASE WHEN p_end > p_start THEN ' - ' || to_char(p_end, 'DD Mon') ELSE '' END || ') for ' || v_clean || '.',
+      'schedule',
+      bm.batch_id
+    FROM public.batch_members bm
+    WHERE bm.batch_id = ANY(v_affected_batches)
+      AND bm.status = 'active'
+      AND bm.student_id IS NOT NULL
+      AND bm.student_id <> auth.uid();
+  END IF;
+
+  RETURN COALESCE(v_cnt, 0);
+END $$;
+
+REVOKE ALL ON FUNCTION public.apply_bulk_holiday(text, date, date, uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.apply_bulk_holiday(text, date, date, uuid[]) TO authenticated;
+
+-- 3. EXAM / CLASS TEST MARKS TRACKER
+CREATE TABLE IF NOT EXISTS public.exams (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id uuid NOT NULL REFERENCES public.batches(id) ON DELETE CASCADE,
+  teacher_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  subject_id uuid REFERENCES public.subjects(id),
+  exam_date date NOT NULL DEFAULT CURRENT_DATE,
+  total_marks numeric(6,2) NOT NULL DEFAULT 100 CHECK (total_marks > 0),
+  pass_marks numeric(6,2) NOT NULL DEFAULT 33 CHECK (pass_marks >= 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_exams_batch ON public.exams(batch_id, exam_date DESC);
+
+CREATE TABLE IF NOT EXISTS public.exam_marks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exam_id uuid NOT NULL REFERENCES public.exams(id) ON DELETE CASCADE,
+  member_id uuid NOT NULL REFERENCES public.batch_members(id) ON DELETE CASCADE,
+  marks_obtained numeric(6,2) NOT NULL CHECK (marks_obtained >= 0),
+  remark text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (exam_id, member_id)
+);
+CREATE INDEX IF NOT EXISTS idx_exam_marks_member ON public.exam_marks(member_id);
+
+ALTER TABLE public.exams ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.exam_marks ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS ex_sel ON public.exams;
+CREATE POLICY ex_sel ON public.exams FOR SELECT TO authenticated USING (
+  teacher_id = auth.uid() OR public.is_developer()
+  OR EXISTS (SELECT 1 FROM public.batch_members m WHERE m.batch_id = exams.batch_id AND m.student_id = auth.uid() AND m.status = 'active')
+);
+DROP POLICY IF EXISTS ex_mut ON public.exams;
+CREATE POLICY ex_mut ON public.exams FOR ALL TO authenticated
+  USING (teacher_id = auth.uid() OR public.is_developer())
+  WITH CHECK (teacher_id = auth.uid() AND public.is_batch_teacher(batch_id));
+
+DROP POLICY IF EXISTS exm_sel ON public.exam_marks;
+CREATE POLICY exm_sel ON public.exam_marks FOR SELECT TO authenticated USING (
+  EXISTS (SELECT 1 FROM public.exams e WHERE e.id = exam_id AND (e.teacher_id = auth.uid() OR public.is_developer()))
+  OR EXISTS (SELECT 1 FROM public.batch_members m WHERE m.id = member_id AND m.student_id = auth.uid())
+);
+DROP POLICY IF EXISTS exm_mut ON public.exam_marks;
+CREATE POLICY exm_mut ON public.exam_marks FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.exams e WHERE e.id = exam_id AND (e.teacher_id = auth.uid() OR public.is_developer())))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.exams e WHERE e.id = exam_id AND e.teacher_id = auth.uid()));
+
+-- 4. GUARDIAN READ-ONLY PORTAL LINK (?guardian=<token>)
+ALTER TABLE public.batch_members
+  ADD COLUMN IF NOT EXISTS guardian_token text UNIQUE;
+
+CREATE OR REPLACE FUNCTION public.get_or_create_guardian_token(p_member_id uuid, p_rotate boolean DEFAULT false)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  m public.batch_members%rowtype;
+  v_tok text;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'login required'; END IF;
+  SELECT * INTO m FROM public.batch_members WHERE id = p_member_id AND status = 'active';
+  IF NOT FOUND THEN RAISE EXCEPTION 'active student not found'; END IF;
+  IF NOT (public.is_batch_teacher(m.batch_id) OR public.is_developer()) THEN RAISE EXCEPTION 'not allowed'; END IF;
+
+  IF m.guardian_token IS NULL OR p_rotate THEN
+    v_tok := encode(gen_random_bytes(16), 'hex');
+    UPDATE public.batch_members SET guardian_token = v_tok WHERE id = m.id;
+    RETURN v_tok;
+  END IF;
+  RETURN m.guardian_token;
+END $$;
+
+REVOKE ALL ON FUNCTION public.get_or_create_guardian_token(uuid, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_or_create_guardian_token(uuid, boolean) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_guardian_report(p_token text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_enabled boolean;
+  m public.batch_members%rowtype;
+  b public.batches%rowtype;
+  v_tname text;
+  v_att jsonb;
+  v_up jsonb;
+  v_fees jsonb;
+  v_exams jsonb;
+BEGIN
+  SELECT COALESCE((feature_flags->>'guardian_link')::boolean, false) INTO v_enabled
+  FROM public.platform_settings WHERE id = 1;
+  IF NOT COALESCE(v_enabled, false) THEN
+    RAISE EXCEPTION 'Guardian portal is currently disabled by administrator';
+  END IF;
+
+  IF length(trim(COALESCE(p_token, ''))) < 16 THEN RAISE EXCEPTION 'Invalid guardian link'; END IF;
+  SELECT * INTO m FROM public.batch_members WHERE guardian_token = trim(p_token) AND status = 'active';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Guardian link not found or revoked'; END IF;
+
+  SELECT * INTO b FROM public.batches WHERE id = m.batch_id;
+  SELECT COALESCE(NULLIF(trim(name), ''), 'Teacher') INTO v_tname FROM public.profiles WHERE id = b.teacher_id;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(t) ORDER BY t.session_date DESC), '[]'::jsonb) INTO v_att
+  FROM (
+    SELECT cs.session_date, cs.start_time, cs.status AS class_status, a.status AS att_status
+    FROM public.attendance a
+    JOIN public.class_sessions cs ON cs.id = a.session_id
+    WHERE a.member_id = m.id
+    ORDER BY cs.session_date DESC LIMIT 20
+  ) t;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(t) ORDER BY t.session_date ASC), '[]'::jsonb) INTO v_up
+  FROM (
+    SELECT cs.session_date, cs.start_time, cs.end_time, cs.status, cs.reason
+    FROM public.class_sessions cs
+    WHERE cs.batch_id = b.id AND cs.session_date >= (now() AT TIME ZONE 'Asia/Dhaka')::date
+    ORDER BY cs.session_date ASC, cs.start_time ASC LIMIT 10
+  ) t;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(t) ORDER BY t.created_at DESC), '[]'::jsonb) INTO v_fees
+  FROM (
+    SELECT billing_period, amount_due, discount, amount_paid, status, created_at
+    FROM public.fees
+    WHERE member_id = m.id
+    ORDER BY created_at DESC LIMIT 12
+  ) t;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(t) ORDER BY t.exam_date DESC), '[]'::jsonb) INTO v_exams
+  FROM (
+    SELECT e.title, e.exam_date, e.total_marks, e.pass_marks, em.marks_obtained, em.remark
+    FROM public.exam_marks em
+    JOIN public.exams e ON e.id = em.exam_id
+    WHERE em.member_id = m.id
+    ORDER BY e.exam_date DESC LIMIT 15
+  ) t;
+
+  RETURN jsonb_build_object(
+    'student_name', COALESCE(m.display_name, 'Student'),
+    'batch_name', b.name,
+    'teacher_name', v_tname,
+    'location', COALESCE(b.location, ''),
+    'fee_amount', COALESCE(m.fee_amount, b.default_fee, 0),
+    'attendance', v_att,
+    'upcoming_classes', v_up,
+    'fees', v_fees,
+    'exams', v_exams
+  );
+END $$;
+
+REVOKE ALL ON FUNCTION public.get_guardian_report(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_guardian_report(text) TO anon, authenticated;
+
+-- 5. TEACHER NID / CERTIFICATE VERIFICATION UPLOAD (Private Bucket)
+ALTER TABLE public.teacher_profiles
+  ADD COLUMN IF NOT EXISTS verification_doc_url text,
+  ADD COLUMN IF NOT EXISTS verification_status text NOT NULL DEFAULT 'none'
+    CHECK (verification_status IN ('none','pending','approved','rejected')),
+  ADD COLUMN IF NOT EXISTS verification_note text;
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('verification-docs', 'verification-docs', false, 5242880, ARRAY['image/jpeg','image/png','image/webp','application/pdf'])
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 5242880, allowed_mime_types = ARRAY['image/jpeg','image/png','image/webp','application/pdf'];
+
+DROP POLICY IF EXISTS vd_sel ON storage.objects;
+CREATE POLICY vd_sel ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'verification-docs' AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_developer()));
+
+DROP POLICY IF EXISTS vd_ins ON storage.objects;
+CREATE POLICY vd_ins ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'verification-docs' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+DROP POLICY IF EXISTS vd_upd ON storage.objects;
+CREATE POLICY vd_upd ON storage.objects FOR UPDATE TO authenticated
+  USING (bucket_id = 'verification-docs' AND (storage.foldername(name))[1] = auth.uid()::text);

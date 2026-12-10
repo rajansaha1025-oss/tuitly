@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1B4332">
+<meta name="description" content="Tuitly - Bangladesh tuition, batch management, class schedule, attendance and fees.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tuitly">
 <title>Tuitly — Tuition &amp; Batch Platform</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -221,10 +225,175 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g);box-s
 @media(min-width:600px){.info-grid{grid-template-columns:repeat(2,1fr)}}
 .info-item{background:#F8FAFC;border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:13px}
 .info-item span{display:block;font-size:11px;font-weight:600;color:var(--mut)}
+
+/* V16 Pro Polish: Status Tags, Skeletons, Empty States, Accessibility & Motion */
+.tag.ok{background:var(--ok-soft);color:#065F46}
+.tag.warn{background:var(--gold-soft);color:#92400E}
+.tag.bad{background:var(--bad-soft);color:#991B1B}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.view-in{animation:tuitlyFade .18s ease-out}
+.modal .sheet{animation:tuitlyUp .2s cubic-bezier(.16,1,.3,1)}
+@keyframes tuitlyFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes tuitlyUp{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.net-banner{background:#FEF3C7;color:#92400E;border-bottom:1px solid #FDE68A;text-align:center;font-size:12.5px;font-weight:700;padding:7px 12px}
+.empty-box{grid-column:1/-1;text-align:center;padding:30px 18px;background:#fff;border:1.5px dashed #CBD5E1;border-radius:var(--r)}
+.empty-ic{font-size:32px;line-height:1;margin-bottom:8px}
+.empty-ti{font-weight:800;font-size:15.5px;color:var(--ink)}
+.skel-wrap{display:flex;flex-direction:column;gap:14px}
+.skel{border-radius:var(--r);background:linear-gradient(90deg,#E2E8F0 25%,#F1F5F9 50%,#E2E8F0 75%);background-size:200% 100%;animation:tuitlyShimmer 1.2s infinite}
+.skel-h{height:38px;width:48%;max-width:280px}
+.skel-s{height:82px}
+.skel-c{height:150px}
+@keyframes tuitlyShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.view-in,.modal .sheet,.skel{animation:none!important}}
+
+/* V17 Schedule: routine table, week calendar, class log */
+.tag.cancelled{background:var(--bad-soft);color:#991B1B}
+.sess{border-left:4px solid var(--line)}
+.sess.held{border-left-color:var(--ok)}.sess.scheduled{border-left-color:var(--info)}
+.sess.rescheduled,.sess.overdue{border-left-color:var(--gold)}
+.sess.cancelled,.sess.missed{border-left-color:var(--bad)}
+.sess.rescheduled .sess-time,.sess.cancelled .sess-time{text-decoration:line-through;opacity:.6}
+.sess-time{font-weight:700;font-size:13.5px;color:var(--g);margin-top:4px}
+.sess-note{font-size:12.5px;margin-top:6px;padding:6px 9px;background:#F8FAFC;border-radius:8px;color:#334155}
+.sess-note.warn{background:var(--gold-soft);color:#92400E}
+.sess-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.rrow{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid #F1F5F9}
+.rrow:first-of-type{border-top:0}
+.rday{flex:0 0 40px;color:var(--g);font-size:13px;padding-top:4px}
+.rslots{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.rchip{display:inline-flex;align-items:center;gap:6px;background:var(--g-soft);color:var(--g);border-radius:999px;padding:4px 6px 4px 11px;font-size:12.5px;font-weight:700}
+.rchip .link{color:var(--bad);padding:0 4px;font-size:12px}
+.navbtns{display:flex;align-items:center;gap:6px}
+.wkday{padding:10px 0;border-top:1px solid #F1F5F9}.wkday:first-of-type{border-top:0}
+.wkday.is-today{background:linear-gradient(90deg,#F0FDF4,transparent);border-radius:10px;padding:10px}
+.wkhead{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:13px}
+.logrow{display:flex;gap:12px;padding:9px 0;border-top:1px solid #F1F5F9;border-left:3px solid transparent;padding-left:8px}
+.logrow.held{border-left-color:var(--ok)}.logrow.rescheduled,.logrow.overdue{border-left-color:var(--gold)}.logrow.cancelled,.logrow.missed{border-left-color:var(--bad)}
+.logdate{flex:0 0 150px;display:flex;flex-direction:column;font-size:12.5px}.logdate span{color:var(--mut)}
+@media(max-width:480px){.logdate{flex-basis:118px}}
+details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}
+
+/* V18 Pro Suite: Dark Mode, Today Hero, Receipt, Feature Flags & Bottom Nav Polish */
+[data-theme="dark"]{
+  --g:#34D399;--g2:#10B981;--g-soft:#0F2922;--gold:#FBBF24;--gold-soft:#2C2410;
+  --ink:#F1F5F9;--mut:#94A3B8;--bg:#0B1215;--card:#111B21;--line:#1E2D36;
+  --bad:#F87171;--bad-soft:#3B161A;--ok:#34D399;--ok-soft:#0F2E24;--info:#60A5FA;--info-soft:#172554;
+  --shadow:0 2px 6px rgba(0,0,0,.35);
+}
+[data-theme="dark"] header.top{background:rgba(17,27,33,.94)}
+[data-theme="dark"] .side,[data-theme="dark"] nav.bottom{background:#111B21;border-color:var(--line)}
+[data-theme="dark"] input,[data-theme="dark"] select,[data-theme="dark"] textarea{background:#0B1215;color:var(--ink);border-color:var(--line)}
+[data-theme="dark"] .sheet,[data-theme="dark"] .empty-box{background:#111B21;border-color:var(--line)}
+[data-theme="dark"] .skel{background:linear-gradient(90deg,#1E2D36 25%,#263844 50%,#1E2D36 75%);background-size:200% 100%}
+[data-theme="dark"] .btn{color:#06281E}
+[data-theme="dark"] .btn.ghost{color:var(--ink);border-color:var(--line)}
+[data-theme="dark"] .btn.danger{color:#fff}
+[data-theme="dark"] .tag.ok{color:#6EE7B7}[data-theme="dark"] .tag.warn{color:#FCD34D}[data-theme="dark"] .tag.bad{color:#FCA5A5}
+.hero-today{background:linear-gradient(135deg,var(--g-soft),var(--card));border:1.5px solid var(--g);border-radius:var(--r);padding:15px 16px;margin-bottom:16px;box-shadow:var(--shadow)}
+.hero-kicker{font-size:11.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--g)}
+.today-item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+.receipt-card{background:var(--card);border:2px solid var(--g);border-radius:14px;padding:16px}
+.rc-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:13.5px}
+.flag-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;cursor:pointer;margin:0}
+nav.bottom{backdrop-filter:blur(10px);box-shadow:0 -2px 10px rgba(15,23,42,.06)}
+nav.bottom .nav.on{background:var(--g-soft);border-radius:10px}
+
+/* V19 Mega Pro: PWA Install Bar & Quick Teacher FAB */
+.pwa-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;background:var(--g-soft);border-bottom:1px solid var(--line)}
+.fab-wrap{position:fixed;right:18px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:22;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.fab-btn{width:52px;height:52px;border-radius:50%;border:0;background:var(--g);color:#fff;font-size:28px;font-weight:700;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(27,67,50,.35);display:flex;align-items:center;justify-content:center}
+[data-theme="dark"] .fab-btn{color:#06281E}
+.fab-menu{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.fab-item{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 13px;border-radius:999px;font-weight:700;font-size:13px;cursor:pointer;box-shadow:var(--shadow);white-space:nowrap}
+@media (min-width:860px){.fab-wrap{bottom:24px;right:24px}}
+
+/* V21 Pro Notification Center & Heads-Up Banner */
+.notif-headsup{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:min(94vw,410px);z-index:999;display:flex;align-items:flex-start;gap:11px;padding:12px 13px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:0 12px 32px rgba(15,23,42,.22);cursor:pointer;animation:nhIn .26s cubic-bezier(.22,1,.36,1)}
+.notif-headsup.out{opacity:0;transform:translate(-50%,-18px);transition:all .2s ease}
+@keyframes nhIn{from{opacity:0;transform:translate(-50%,-22px)}to{opacity:1;transform:translate(-50%,0)}}
+.nh-ic{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;flex:0 0 auto}
+.nh-body{min-width:0;flex:1}
+.nh-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13.5px}
+.nh-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nh-top span{font-size:11px;color:var(--mut);flex:0 0 auto}
+.nh-msg{font-size:12.5px;color:var(--mut);margin-top:2px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nh-x{border:0;background:transparent;color:var(--mut);cursor:pointer;font-size:14px;padding:2px 4px;line-height:1}
+.notif-sheet{max-width:520px;width:96vw}
+.nf-push-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:var(--gold-soft);border:1px solid var(--line);margin-bottom:10px}
+.nf-list{max-height:56vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px}
+.nf-item{display:flex;align-items:flex-start;gap:11px;padding:10px 11px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;transition:background .15s,border-color .15s}
+.nf-item:hover{border-color:var(--g)}
+.nf-item.unread{background:var(--g-soft);border-color:rgba(27,67,50,.22)}
+[data-theme="dark"] .nf-item.unread{border-color:rgba(52,211,153,.35)}
+.nf-ic{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;flex:0 0 auto}
+.nf-dot{width:9px;height:9px;border-radius:50%;background:var(--g);flex:0 0 auto;margin-top:6px}
+
+/* V22 Pro Chat: WhatsApp Inbox, Presence, Typing, Quick Replies, Lightbox */
+.chat-inbox-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.chat-inbox-list{display:flex;flex-direction:column;gap:7px}
+.chat-inbox-row{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:14px;background:var(--card);border:1px solid var(--line);cursor:pointer;transition:border-color .15s,background .15s}
+.chat-inbox-row:hover{border-color:var(--g)}
+.chat-inbox-row.unread{background:var(--g-soft);border-color:rgba(27,67,50,.28)}
+[data-theme="dark"] .chat-inbox-row.unread{border-color:rgba(52,211,153,.35)}
+.chat-inbox-prev{font-size:12.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.chat-inbox-row.unread .chat-inbox-prev{color:var(--ink);font-weight:600}
+.chat-grp-av{width:44px;height:44px;border-radius:50%;background:var(--g-soft);color:var(--g);display:flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 auto;border:1px solid var(--line)}
+.online-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#10B981;margin-right:4px;vertical-align:middle}
+.typing-bar{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--g);font-weight:600;padding:4px 8px}
+.typing-dots{display:inline-flex;gap:3px;align-items:center}
+.typing-dots i{width:5px;height:5px;border-radius:50%;background:var(--g);animation:tdot 1.2s infinite ease-in-out}
+.typing-dots i:nth-child(2){animation-delay:.2s}.typing-dots i:nth-child(3){animation-delay:.4s}
+@keyframes tdot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.quick-replies{display:flex;gap:6px;overflow-x:auto;padding:4px 0 6px;scrollbar-width:none}
+.quick-replies::-webkit-scrollbar{display:none}
+.qr-chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.qr-chip:hover{border-color:var(--g);color:var(--g)}
+.chat-ta{flex:1;margin:0;resize:none;min-height:40px;max-height:110px;line-height:1.35;padding:9px 11px;font-family:inherit;font-size:14px}
+.chat-link{color:inherit;text-decoration:underline;word-break:break-all}
+.msg-txt{word-break:break-word;line-height:1.42}
+.msg-flash{animation:mflash 1.4s ease}
+@keyframes mflash{0%,100%{box-shadow:none}25%,65%{box-shadow:0 0 0 3px var(--gold)}}
+.scroll-bot-btn{position:absolute;right:14px;bottom:14px;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;font-weight:800;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,.2);align-items:center;justify-content:center;z-index:5}
+.chat-lightbox{position:fixed;inset:0;z-index:1000;background:rgba(5,10,15,.92);display:flex;flex-direction:column}
+.clb-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;color:#fff;background:rgba(0,0,0,.4)}
+.clb-cap{font-size:13.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clb-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.clb-stage img{max-width:100%;max-height:85vh;border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+
+/* V23 Full-App Pro UI Polish: Profile Strength, Fee Ledger, New Tuition Builder */
+.btn:active{transform:scale(.98)}
+.card{transition:border-color .15s ease,box-shadow .15s ease}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g);box-shadow:0 0 0 3px rgba(27,67,50,.12)}
+[data-theme="dark"] input:focus,[data-theme="dark"] select:focus,[data-theme="dark"] textarea:focus{box-shadow:0 0 0 3px rgba(52,211,153,.18)}
+.prof-hero-pro{background:linear-gradient(135deg,var(--g-soft),var(--card));border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.prof-meter{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px 13px;margin-bottom:16px}
+.meter-track{height:7px;border-radius:999px;background:var(--line);overflow:hidden}
+.meter-fill{height:100%;border-radius:999px;transition:width .35s ease}
+.fee-filter-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 12px}
+.fee-pro-card{border-left:4px solid var(--bad)}
+.fee-pro-card.is-paid{border-left-color:var(--ok)}
+.nb-step{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;background:var(--bg)}
+.nb-step-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:14px}
+.nb-num{width:24px;height:24px;border-radius:50%;background:var(--g);color:#fff;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+[data-theme="dark"] .nb-num{color:#06281E}
+.nb-type-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+@media(max-width:520px){.nb-type-grid{grid-template-columns:1fr}}
+.nb-type-card{display:flex;align-items:center;gap:10px;text-align:left;padding:11px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;transition:border-color .15s,background .15s}
+.nb-type-card.on{border-color:var(--g);background:var(--g-soft)}
+.fee-presets{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:4px}
+
+/* V24 Pro Schedule Groups & Dark Mode Sweep */
+.sched-day-grp{margin-bottom:16px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.sched-day-grp.is-today{border-color:var(--g);background:linear-gradient(180deg,var(--g-soft),var(--card) 56px)}
+.sched-day-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:7px;border-bottom:1px solid var(--line);font-size:13.5px}
+[data-theme="dark"] .sess-note{background:#16232B;color:var(--ink)}
+[data-theme="dark"] .wkday.is-today{background:linear-gradient(90deg,var(--g-soft),transparent)}
 </style>
 </head>
 <body>
 <div id="app"><div class="login-wrap"><div class="login"><p class="muted">Loading Tuitly…</p></div></div></div>
+<noscript><p style="padding:24px;font-family:sans-serif">Tuitly needs JavaScript enabled to run.</p></noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>
