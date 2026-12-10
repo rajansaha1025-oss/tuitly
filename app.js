@@ -360,7 +360,7 @@ function shell(html) {
 
 function go(n, p = {}) {
   setChatHeadVisibility(n === 'chat');
-  if (n === 'chat' && p?.room) clearChatHeadForRoom(p.room); view = { n, ...p }; if (n !== 'chat' && ch) { sb.removeChannel(ch); ch = null; } if (n === 'batch') tab = 'members'; draw(); window.scrollTo(0, 0); }
+  if (n === 'chat' && p?.room) clearChatHeadForRoom(p.room); view = { n, ...p }; if (n !== 'chat' && ch) { sb.removeChannel(ch); ch = null; } if (n === 'batch') tab = p.tab || 'members'; draw(); window.scrollTo(0, 0); }
 function setTab(t) { tab = t; draw(); }
 function setBFilter(f) { bFilter = f; draw(); }
 
@@ -390,7 +390,7 @@ function retryDraw() { draw(); }
 
 /* ---------- teacher dashboard ---------- */
 async function teacherHome() {
-  const [bs, rq, fs, ms, cs, tdCls] = await Promise.all([
+  const [bs, rq, fs, ms, cs, tdCls, allSc] = await Promise.all([
     q(sb.from('batches').select('*').eq('teacher_id', me.id).order('created_at', { ascending: false })),
     q(sb.from('enroll_requests').select('*,batches(name,default_fee),profiles!student_id(name)').eq('teacher_id', me.id).in('status', ['pending', 'contacted']).order('created_at')),
     q(sb.from('fees').select('amount_due,amount_paid,discount,status').eq('teacher_id', me.id)),
@@ -1227,8 +1227,7 @@ function shareSchedReport() {
   window.open('https://wa.me/?text=' + encodeURIComponent(lastSchedReport), '_blank', 'noopener');
 }
 function openBatchSchedule(bid) {
-  tab = 'classes';
-  go('batch', { id: bid });
+  go('batch', { id: bid, tab: 'classes' });
 }
 function pickRoutinePreset(preset, inputName) {
   const map = { smw: [6, 1, 3], stt: [0, 2, 4], daily: [6, 0, 1, 2, 3, 4], clear: [] };
