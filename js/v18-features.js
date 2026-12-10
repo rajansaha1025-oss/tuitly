@@ -26,7 +26,8 @@ export const DEFAULT_FLAGS = {
   broadcast_notice: true,
   clash_detector: true,
   featured_teachers: false,
-  pro_limits: false
+  pro_limits: false,
+  chat_heads_quick_reply: true
 };
 
 export const FLAG_META = [
@@ -55,7 +56,8 @@ export const FLAG_META = [
   ['broadcast_notice', '📢 Broadcast Notice to ALL Batches', '1-click-e teacher-er shob active batch-e notice + push'],
   ['clash_detector', '⚠️ Schedule Clash Detector', 'Time overlap hole routine/class save korar age warning'],
   ['featured_teachers', '⭐ Featured Teacher Boost Slot', 'Admin-featured teacher-ra Explore-e top-e ⭐ badge shoho thakbe'],
-  ['pro_limits', '💎 Free Batch Limit Enforcement', 'Free teacher-der active batch limit (Admin-e set kora jay)']
+  ['pro_limits', '💎 Free Batch Limit Enforcement', 'Free teacher-der active batch limit (Admin-e set kora jay)'],
+  ['chat_heads_quick_reply', '💬 Chat Heads & Quick Reply', 'Messenger-style floating chat bubble & Instagram-style notification quick reply']
 ];
 
 export const isFlag = (flags, key) => Boolean((flags && key in flags) ? flags[key] : DEFAULT_FLAGS[key]);

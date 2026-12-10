@@ -46,30 +46,70 @@ export function navigateFromNotif(n, go, mode) {
 }
 
 /* ---------- WhatsApp-Style Live Heads-Up Slide-Down Banner ---------- */
-export function showHeadsUpBanner(n, onOpen) {
+export function showHeadsUpBanner(n, onOpen, onQuickReply) {
   document.querySelector('.notif-headsup')?.remove();
   const meta = notifMeta(n.type);
+  const canReply = !!(onQuickReply && n.type === 'chat' && n.ref_id);
   const el = document.createElement('div');
   el.className = 'notif-headsup';
   el.setAttribute('role', 'status');
   el.innerHTML = `
-    <div class="nh-ic" style="background:${meta.bg};color:${meta.fg}">${meta.icon}</div>
-    <div class="nh-body">
-      <div class="nh-top"><b>${esc(n.title || 'Tuitly Update')}</b><span>now</span></div>
-      ${n.body ? `<div class="nh-msg">${esc(n.body)}</div>` : ''}
+    <div class="nh-main">
+      <div class="nh-ic" style="background:${meta.bg};color:${meta.fg}">${meta.icon}</div>
+      <div class="nh-body">
+        <div class="nh-top"><b>${esc(n.title || 'Tuitly Update')}</b><span>now</span></div>
+        ${n.body ? `<div class="nh-msg">${esc(n.body)}</div>` : ''}
+      </div>
+      ${canReply ? `<button type="button" class="nh-reply-toggle" title="Quick Reply">Reply</button>` : ''}
+      <button type="button" class="nh-x" aria-label="Dismiss">✕</button>
     </div>
-    <button type="button" class="nh-x" aria-label="Dismiss">✕</button>`;
-  let timer = setTimeout(close, 4600);
+    ${canReply ? `<form class="nh-reply-form" style="display:none">
+      <input class="nh-reply-inp" placeholder="Write quick reply…" autocomplete="off">
+      <button type="submit" class="btn sm" style="height:34px;padding:0 12px">Send</button>
+    </form>` : ''}`;
+
+  let timer = setTimeout(close, 5200);
   function close() {
     clearTimeout(timer);
     el.classList.add('out');
     setTimeout(() => el.remove(), 220);
   }
+
   el.onclick = e => {
     if (e.target.closest('.nh-x')) { close(); return; }
+    if (e.target.closest('.nh-reply-form')) return;
+    const rt = e.target.closest('.nh-reply-toggle');
+    if (rt) {
+      clearTimeout(timer);
+      const form = el.querySelector('.nh-reply-form');
+      if (form) {
+        form.style.display = 'flex';
+        rt.style.display = 'none';
+        form.querySelector('.nh-reply-inp')?.focus();
+      }
+      return;
+    }
     close();
     if (onOpen) onOpen(n);
   };
+
+  const form = el.querySelector('.nh-reply-form');
+  if (form) {
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const inp = form.querySelector('.nh-reply-inp');
+      const txt = (inp?.value || '').trim();
+      if (!txt) return;
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        await onQuickReply(n.ref_id, txt);
+        close();
+      } catch (_) {
+        if (btn) btn.disabled = false;
+      }
+    };
+  }
   document.body.appendChild(el);
 }
 

@@ -389,6 +389,40 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g);box-s
 .sched-day-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:7px;border-bottom:1px solid var(--line);font-size:13.5px}
 [data-theme="dark"] .sess-note{background:#16232B;color:var(--ink)}
 [data-theme="dark"] .wkday.is-today{background:linear-gradient(90deg,var(--g-soft),transparent)}
+
+/* V24.2 Mobile Chat Composer & Spacing Polish */
+.composer{align-items:flex-end;gap:6px;padding-bottom:14px}
+.composer .plus,.composer .mic-btn{width:42px;height:42px;flex:0 0 42px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.composer .btn{height:42px;padding:0 15px;flex:0 0 auto}
+.chat-ta{min-height:42px}
+@media(max-width:640px){.msgs{min-height:36vh;max-height:48vh}}
+[data-theme="dark"] .msgs{background:#0D171D}
+
+/* V25 Messenger Floating Chat Head & Instagram Heads-Up Quick Reply */
+.notif-headsup{flex-direction:column;align-items:stretch;gap:8px}
+.nh-main{display:flex;align-items:flex-start;gap:10px;width:100%}
+.nh-reply-toggle{border:1px solid var(--g);background:var(--g-soft);color:var(--g);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;flex:0 0 auto;align-self:center}
+.nh-reply-form{display:flex;gap:6px;align-items:center;padding-top:6px;border-top:1px solid var(--line)}
+.nh-reply-inp{flex:1;margin:0;padding:7px 10px;font-size:13px;border-radius:10px}
+.chat-head-bubble{position:fixed;right:14px;bottom:calc(142px + env(safe-area-inset-bottom));z-index:45;width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,var(--g),var(--g2));color:#fff;box-shadow:0 8px 24px rgba(15,23,42,.32);display:flex;align-items:center;justify-content:center;cursor:grab;user-select:none;touch-action:none;border:2.5px solid var(--card)}
+[data-theme="dark"] .chat-head-bubble{color:#06281E}
+.chat-head-bubble.chb-pop{animation:chbPop .28s cubic-bezier(.22,1,.36,1)}
+@keyframes chbPop{0%{transform:scale(.6)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+.chb-av{font-weight:800;font-size:16px;letter-spacing:.3px}
+.chb-cnt{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#EF4444;color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid var(--card)}
+.chb-x{position:absolute;top:-5px;left:-5px;width:20px;height:20px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--mut);font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.chat-head-pop{position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));width:min(92vw,340px);height:min(62vh,410px);z-index:50;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 16px 40px rgba(15,23,42,.32);display:flex;flex-direction:column;overflow:hidden;animation:chbPop .2s ease}
+.chp-head{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--g);color:#fff}
+[data-theme="dark"] .chp-head{color:#06281E}
+.chp-btn{border:0;background:rgba(255,255,255,.18);color:inherit;border-radius:8px;padding:4px 8px;font-size:12px;font-weight:700;cursor:pointer}
+.chp-msgs{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:7px;background:var(--bg)}
+.chp-msg{max-width:84%;padding:7px 10px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:13px;align-self:flex-start;word-break:break-word}
+.chp-msg.mine{background:var(--g);color:#fff;border-color:transparent;align-self:flex-end}
+[data-theme="dark"] .chp-msg.mine{color:#06281E}
+.chp-who{font-size:10.5px;font-weight:700;opacity:.75;margin-bottom:2px}
+.chp-tm{font-size:10px;opacity:.68;text-align:right;margin-top:2px}
+.chp-form{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line);background:var(--card)}
+@media(min-width:860px){.chat-head-bubble{bottom:90px;right:24px}.chat-head-pop{bottom:24px;right:90px}}
 </style>
 </head>
 <body>

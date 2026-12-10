@@ -10,6 +10,7 @@ import { compressImage, checkRoutineClash, checkDateClash, openBroadcastModal, o
 import { isSoundMuted, showHeadsUpBanner, openProNotifCenter, navigateFromNotif } from './js/notifications.js';
 import { markRoomSeen, linkifyEscaped, copyChatText, scrollToMsg, openImageLightbox, TEACHER_QUICK_REPLIES, renderProChatInbox } from './js/chat-pro.js';
 import { calcProfileCompletion, renderProfileProgress, renderFeeProgressBar, renderFeeLedgerList, buildDueSummaryText, greetingLine, renderScheduleGrouped } from './js/ui-pro.js';
+import { pushChatHead, setChatHeadVisibility, clearChatHeadForRoom } from './js/chat-head.js';
 
 const $app = document.getElementById('app');
 
@@ -235,7 +236,16 @@ function startNotifStream() {
       const n = payload.new;
       updateBellBadge(unreadCount + 1);
       playNotifChime();
-      showHeadsUpBanner(n, item => navigateFromNotif(item, go, mode));
+      const allowQuick = flagOn('chat_heads_quick_reply');
+      const quickReplyFn = allowQuick ? async (roomId, txt) => {
+        const { error } = await sb.from('messages').insert({ room_id: roomId, body: txt });
+        if (error) { toast(error.message, 'bad'); throw error; }
+        toast('Reply sent!', 'ok');
+      } : null;
+      showHeadsUpBanner(n, item => navigateFromNotif(item, go, mode), quickReplyFn);
+      if (allowQuick && n.type === 'chat' && n.ref_id && !(view.n === 'chat' && String(view.room) === String(n.ref_id))) {
+        pushChatHead({ roomId: n.ref_id, title: n.title || 'New Message', preview: n.body || '', sb, q, me, onOpenFull: rid => go('chat', { room: rid }) });
+      }
       if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
         try {
           const tag = (n.type || 'tuitly') + '-' + (n.ref_id || 'gen');
@@ -328,12 +338,14 @@ function shell(html) {
       ${renderPwaInstallBar(flagOn('onboarding_pwa'))}
       <main class="view-in">${html}</main>
     </div>
-    ${renderQuickFab(flagOn('quick_fab_refresh'), mode === 'teacher', flagOn('holiday_calendar'))}
+    ${renderQuickFab(flagOn('quick_fab_refresh') && !['chat', 'newBatch', 'profile', 'admin'].includes(view.n), mode === 'teacher', flagOn('holiday_calendar'))}
     <nav class="bottom">${mobNav}</nav>
   </div>`;
 }
 
-function go(n, p = {}) { view = { n, ...p }; if (n !== 'chat' && ch) { sb.removeChannel(ch); ch = null; } if (n === 'batch') tab = 'members'; draw(); window.scrollTo(0, 0); }
+function go(n, p = {}) {
+  setChatHeadVisibility(n === 'chat');
+  if (n === 'chat' && p?.room) clearChatHeadForRoom(p.room); view = { n, ...p }; if (n !== 'chat' && ch) { sb.removeChannel(ch); ch = null; } if (n === 'batch') tab = 'members'; draw(); window.scrollTo(0, 0); }
 function setTab(t) { tab = t; draw(); }
 function setBFilter(f) { bFilter = f; draw(); }
 
@@ -1934,6 +1946,7 @@ async function chatView() {
         </div>
       </div>
       <div class="badges">
+        ${flagOn('chat_heads_quick_reply') ? `<button class="btn sm ghost" onclick="floatThisChat('${id}',${jsq(title)})" title="Minimize to Floating Chat Head">💬 Float</button>` : ''}
         ${isRoomAdmin ? `<button class="btn sm ${isQuiet ? 'danger' : 'ghost'}" onclick="toggleQuiet('${id}',${!isQuiet})">${isQuiet ? '🔇 Quiet ON' : '🔊 All Chat'}</button>` : ''}
         ${isRoomAdmin ? `<button class="btn sm gold" onclick="postAnnouncement('${rm.batch_id}','${rm.batches.teacher_id}')">+ Pin Notice</button>` : ''}
       </div>
@@ -2070,6 +2083,11 @@ async function openChatPhoto(path, caption) {
   const u = await getSigned(path);
   if (u) openImageLightbox(u, caption || 'Photo');
   else toast('Could not load photo', 'bad');
+}
+function floatThisChat(roomId, title) {
+  pushChatHead({ roomId, title: title || 'Chat', preview: '', sb, q, me, onOpenFull: rid => go('chat', { room: rid }) });
+  go('home');
+  toast('Chat minimized to floating bubble!', 'ok');
 }
 function copyChatMsg(msgId) {
   const m = roomCacheMsgs.find(x => x.id === msgId);
@@ -2729,7 +2747,7 @@ async function setFeatured(id, v) {
   toast(v ? 'Teacher featured!' : 'Removed from featured', 'ok'); draw();
 }
 
-Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode });
+Object.assign(window, { schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_OUT') setTimeout(boot, 0);
