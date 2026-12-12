@@ -15,31 +15,81 @@ function capPlugin(name) {
 // and restore it when localStorage is empty. Web/PWA and older APKs without the plugin behave exactly as before.
 const AUTH_MIRROR_PREFIX = 'sbauth:';
 const mirrored = {};
+
+// IndexedDB helper (SQLite-backed on Android WebView/Chrome — survives process kill & battery saver)
+function idbOp(mode, fn) {
+  return new Promise(resolve => {
+    try {
+      const req = indexedDB.open('tuitly_auth_store', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv');
+      };
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        try {
+          const tx = req.result.transaction('kv', mode);
+          const store = tx.objectStore('kv');
+          const op = fn(store);
+          if (op && typeof op.onsuccess !== 'undefined') {
+            op.onsuccess = () => resolve(op.result ?? null);
+            op.onerror = () => resolve(null);
+          } else {
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(null);
+          }
+        } catch (_) { resolve(null); }
+      };
+    } catch (_) { resolve(null); }
+  });
+}
+const idbGet = k => idbOp('readonly', s => s.get(k));
+const idbSet = (k, v) => idbOp('readwrite', s => s.put(v, k));
+const idbDel = k => idbOp('readwrite', s => s.delete(k));
+
 export const durableAuthStorage = {
   async getItem(key) {
     let v = null;
     try { v = localStorage.getItem(key); } catch (_) {}
     const P = isNativeApp() ? capPlugin('Preferences') : null;
     if (v) {
-      if (P && mirrored[key] !== v) { mirrored[key] = v; try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value: v }); } catch (_) {} }
+      if (mirrored[key] !== v) {
+        mirrored[key] = v;
+        idbSet(key, v);
+        if (P) { try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value: v }); } catch (_) {} }
+      }
       return v;
     }
     if (P) {
       try {
         const r = await P.get({ key: AUTH_MIRROR_PREFIX + key });
-        if (r?.value) { try { localStorage.setItem(key, r.value); } catch (_) {} mirrored[key] = r.value; return r.value; }
+        if (r?.value) {
+          try { localStorage.setItem(key, r.value); } catch (_) {}
+          idbSet(key, r.value);
+          mirrored[key] = r.value;
+          return r.value;
+        }
       } catch (_) {}
+    }
+    const idbVal = await idbGet(key);
+    if (typeof idbVal === 'string' && idbVal) {
+      try { localStorage.setItem(key, idbVal); } catch (_) {}
+      if (P) { try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value: idbVal }); } catch (_) {} }
+      mirrored[key] = idbVal;
+      return idbVal;
     }
     return null;
   },
   async setItem(key, value) {
     try { localStorage.setItem(key, value); } catch (_) {}
+    mirrored[key] = value;
+    await idbSet(key, value);
     const P = isNativeApp() ? capPlugin('Preferences') : null;
-    if (P) { mirrored[key] = value; try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value }); } catch (_) {} }
+    if (P) { try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value }); } catch (_) {} }
   },
   async removeItem(key) {
     try { localStorage.removeItem(key); } catch (_) {}
     delete mirrored[key];
+    await idbDel(key);
     const P = isNativeApp() ? capPlugin('Preferences') : null;
     if (P) { try { await P.remove({ key: AUTH_MIRROR_PREFIX + key }); } catch (_) {} }
   }
