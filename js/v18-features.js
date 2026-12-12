@@ -1,3 +1,4 @@
+import { getLang } from './i18n.js';
 import { esc, jsq, today, fmtDate, hmRange, taka, tag, wa, toast, ask, emptyState } from './utils.js';
 
 export const DEFAULT_FLAGS = {
@@ -104,12 +105,13 @@ export function toggleTheme(enabled = true) {
 /* ---------- 2. Today's Classes Priority Hero ---------- */
 export function renderTodayHero(todaySessions, isTeacher) {
   const dLabel = fmtDate(today());
+  const bn = getLang() === 'bn';
   if (!todaySessions || !todaySessions.length) {
     return `<div class="hero-today">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div>
-          <div class="hero-kicker">📅 Aajker Class · ${esc(dLabel)}</div>
-          <div style="font-size:15px;font-weight:700;margin-top:2px">Aajke kono scheduled class nei</div>
+          <div class="hero-kicker">${bn ? 'আজকের ক্লাস' : 'Today’s classes'} · ${esc(dLabel)}</div>
+          <div style="font-size:15px;font-weight:700;margin-top:2px">${bn ? 'আজ কোনো ক্লাস নেই' : 'No classes scheduled today'}</div>
         </div>
         ${isTeacher ? `<button class="btn sm ghost" onclick="go('schedule')">Full Schedule →</button>` : ''}
       </div>
@@ -118,7 +120,7 @@ export function renderTodayHero(todaySessions, isTeacher) {
   return `<div class="hero-today">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
       <div>
-        <div class="hero-kicker">📅 Aajker Class · ${esc(dLabel)}</div>
+        <div class="hero-kicker">${bn ? 'আজকের ক্লাস' : 'Today’s classes'} · ${esc(dLabel)}</div>
         <div style="font-size:16px;font-weight:800;margin-top:2px">${todaySessions.length} class${todaySessions.length === 1 ? '' : 'es'} today</div>
       </div>
       ${isTeacher ? `<button class="btn sm ghost" onclick="go('schedule')">All Schedule →</button>` : ''}

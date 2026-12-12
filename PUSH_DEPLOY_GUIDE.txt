@@ -1,22 +1,38 @@
-TUITLY V5 — FULL MOBILE PUSH NOTIFICATION SETUP (৳0/month)
+TUITLY — PUSH NOTIFICATION SETUP (Web/PWA + Native Android)  ·  ৳0/month
+=======================================================================
+!! NEVER write real keys/secrets in this file or in any GitHub file. Put them ONLY in
+!! Supabase Dashboard -> Edge Functions -> Secrets.
 
-=== STEP 1: SQL & GITHUB UPDATE (1 Minute — Instant Realtime + Sound + Phone Popup) ===
-1. Supabase Dashboard -> SQL Editor -> New Query -> Paste & RUN 'Tuitly_V5_Notif_Patch.sql'.
-2. Upload & replace 'index.html', 'app.js', 'sw.js' in your GitHub repo (rajansaha1025-oss/tuitly).
-   (Already enables: Chat + Payment + Time/Place + Pin Notice live realtime bell, chime sound, and mobile push subscribe button!)
+STEP 1 — Database (SQL Editor, run once, safe to re-run)
+  1. Tuitly_V5_Notif_Patch.sql                  (already run)
+  2. Tuitly_V15_Push_Webhook_Security.sql        (replace PASTE_YOUR_NEW_SECRET_HERE with your own long random secret first;
+                                                  do NOT commit the edited file)
+  3. Tuitly_V28_FCM_and_Flags_Sync.sql           (fcm_tokens table + secure register_fcm_token RPC + native flags)
 
-=== STEP 2: LOCK-SCREEN PUSH EVEN WHEN APP IS CLOSED (3 Minutes — 100% Free) ===
-1. Open Supabase Dashboard -> Edge Functions -> Click "Deploy a new function" -> "Via Editor".
-2. Function name: send-push
-3. Paste the entire contents of 'supabase_send_push_edge_function.ts' and click "Deploy".
-4. Go to Edge Functions -> Secrets -> Add these 3 secrets:
-   - VAPID_PUBLIC_KEY  = BMXog-4shSGekXCEM0P787BeZtWxX9T_0xn7Co_gDfWr4e9U2SY-Jk4HBzfqLZuQ0Uoiskz1kIatnWQpBSoE1Z8
-   - VAPID_PRIVATE_KEY = TXPJTLBZs4IGpuBKWdFoUNH1G_6K6gyaHI--OCuaGhg
-   - VAPID_SUBJECT     = mailto:mitulroy1111@gmail.com
-5. Go to Database -> Webhooks -> Click "Create a new hook":
-   - Name: notify-push
-   - Table: public.notifications
-   - Events: Check ONLY "Insert"
-   - Type: Supabase Edge Functions -> Select "send-push" -> Click "Create webhook".
+STEP 2 — VAPID keys (Web Push).  Generate on your own computer, once:
+        npx web-push generate-vapid-keys
+  -> Public key  : put in app.js  (const VAPID_PUBLIC_KEY = '...')  AND in Supabase secret VAPID_PUBLIC_KEY
+  -> Private key : ONLY in Supabase secret VAPID_PRIVATE_KEY   (never in GitHub, never in chat)
+  After changing keys every user must tap "Enable Mobile Push" once again (old subscriptions belong to the old key).
 
-DONE! Now tap "🔔 Enable Mobile Push" once in Tuitly Profile (or Notifications) on your phone, and you will receive lock-screen push notifications even when Tuitly is completely closed!
+STEP 3 — Deploy Edge Function `send-push`
+  Supabase -> Edge Functions -> send-push -> paste supabase_send_push_edge_function.ts -> Deploy
+  Settings: "Verify JWT" = OFF  (security is the x-push-secret header).
+
+STEP 4 — Secrets (Edge Functions -> Secrets)
+  VAPID_PUBLIC_KEY      = <from step 2>
+  VAPID_PRIVATE_KEY     = <from step 2>
+  VAPID_SUBJECT         = mailto:<your public contact email>     (optional)
+  PUSH_WEBHOOK_SECRET   = <same value you used inside Tuitly_V15_Push_Webhook_Security.sql>
+  FCM_SERVICE_ACCOUNT   = <paste the WHOLE Firebase service-account JSON as one value>
+        Firebase Console -> Project settings -> Service accounts -> Generate new private key
+        (Free. Without this secret only Web Push works; Android native push is skipped.)
+
+STEP 5 — Trigger
+  The pg_net trigger t_push_webhook on public.notifications (created by Tuitly_V15_Push_Webhook_Security.sql)
+  calls send-push on every new notification. No dashboard webhook is needed if the trigger exists.
+
+TEST
+  - Web: open the PWA -> Profile -> "Enable Mobile Push" -> have someone message you.
+  - Android: install the APK, sign in, allow notifications, close the app, send a chat message from another account.
+  - Logs: Supabase -> Edge Functions -> send-push -> Logs   (response shows {"web":N,"fcm":N})

@@ -1,3 +1,4 @@
+import { getLang } from './i18n.js';
 import { esc, avatarHtml, toast, emptyState } from './utils.js';
 import { fmtRelTime } from './notifications.js';
 
@@ -120,8 +121,8 @@ export function renderProChatInbox({ rs, profMap, latestByRoom, me, filter = 'al
   return `
     <div class="page-head" style="margin-bottom:10px">
       <div>
-        <h2>Chat &amp; Notes ${unreadRooms ? `<span class="tag ok" style="vertical-align:middle;font-size:11px">${unreadRooms} Unread</span>` : ''}</h2>
-        <div class="page-sub">Batch group chats, 1-to-1 messages, voice notes &amp; PDFs</div>
+        <h2>${getLang() === 'bn' ? 'চ্যাট ও নোট' : 'Chat &amp; Notes'} ${unreadRooms ? `<span class="tag ok" style="vertical-align:middle;font-size:11px">${unreadRooms} Unread</span>` : ''}</h2>
+        
       </div>
     </div>
     <div class="chat-inbox-bar">

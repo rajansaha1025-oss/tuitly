@@ -9,6 +9,42 @@ function capPlugin(name) {
   try { return window.Capacitor?.Plugins?.[name] || null; } catch (_) { return null; }
 }
 
+/* ---------- 0. Durable login session (survives WebView storage loss) ---------- */
+// Supabase keeps the login in localStorage. Android can drop WebView storage (cache cleanup, process kill, OS restore),
+// which forces a fresh login. Inside the APK we mirror the session into SharedPreferences (@capacitor/preferences)
+// and restore it when localStorage is empty. Web/PWA and older APKs without the plugin behave exactly as before.
+const AUTH_MIRROR_PREFIX = 'sbauth:';
+const mirrored = {};
+export const durableAuthStorage = {
+  async getItem(key) {
+    let v = null;
+    try { v = localStorage.getItem(key); } catch (_) {}
+    const P = isNativeApp() ? capPlugin('Preferences') : null;
+    if (v) {
+      if (P && mirrored[key] !== v) { mirrored[key] = v; try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value: v }); } catch (_) {} }
+      return v;
+    }
+    if (P) {
+      try {
+        const r = await P.get({ key: AUTH_MIRROR_PREFIX + key });
+        if (r?.value) { try { localStorage.setItem(key, r.value); } catch (_) {} mirrored[key] = r.value; return r.value; }
+      } catch (_) {}
+    }
+    return null;
+  },
+  async setItem(key, value) {
+    try { localStorage.setItem(key, value); } catch (_) {}
+    const P = isNativeApp() ? capPlugin('Preferences') : null;
+    if (P) { mirrored[key] = value; try { await P.set({ key: AUTH_MIRROR_PREFIX + key, value }); } catch (_) {} }
+  },
+  async removeItem(key) {
+    try { localStorage.removeItem(key); } catch (_) {}
+    delete mirrored[key];
+    const P = isNativeApp() ? capPlugin('Preferences') : null;
+    if (P) { try { await P.remove({ key: AUTH_MIRROR_PREFIX + key }); } catch (_) {} }
+  }
+};
+
 /* ---------- 1. Haptic Feedback ---------- */
 export function nativeHaptic(kind = 'light', enabled = true) {
   if (!enabled || !isNativeApp()) return;
@@ -114,6 +150,13 @@ export async function scheduleTodayClassAlarms(sessions = [], enabled = true) {
 
 /* ---------- 6. FCM Push Registration (Native Android) ---------- */
 let fcmWired = false;
+let lastFcmToken = null;
+
+// Call right before sign-out so a logged-out phone stops receiving that user's notifications.
+export async function unregisterNativeFcm(sb) {
+  if (!lastFcmToken) return;
+  try { await sb.from('fcm_tokens').delete().eq('token', lastFcmToken); } catch (_) {}
+}
 export async function initNativeFcm(sb, me, onNavigate) {
   if (fcmWired || !isNativeApp() || !me) return;
   const Push = capPlugin('PushNotifications');
@@ -126,19 +169,42 @@ export async function initNativeFcm(sb, me, onNavigate) {
     await Push.register();
     Push.addListener('registration', async token => {
       if (!token?.value) return;
+      lastFcmToken = token.value;
       try {
-        await sb.from('fcm_tokens').upsert({
-          user_id: me.id,
-          token: token.value,
-          platform: 'android',
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'token' });
+        // RPC re-assigns the token to the CURRENT user (shared phone / account switch safe).
+        const r = await sb.rpc('register_fcm_token', { p_token: token.value, p_platform: 'android' });
+        if (r.error) {
+          // Fallback for databases that have not run Tuitly_V28_FCM_and_Flags_Sync.sql yet
+          await sb.from('fcm_tokens').upsert({
+            user_id: me.id,
+            token: token.value,
+            platform: 'android',
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'token' });
+        }
       } catch (_) {}
     });
     Push.addListener('pushNotificationActionPerformed', action => {
       const data = action?.notification?.data || {};
       if (onNavigate) onNavigate(data);
     });
+  } catch (_) {}
+}
+
+/* ---------- 6b. Share login token with native Lock-Screen Direct Reply ---------- */
+// Needs @capacitor/preferences in the APK (already in package.json). Older APKs without it: safe no-op.
+export async function syncNativeAuth(session) {
+  if (!isNativeApp()) return;
+  const P = capPlugin('Preferences');
+  if (!P) return;
+  try {
+    if (session?.access_token) {
+      await P.set({ key: 'tuitly_access_token', value: session.access_token });
+      await P.set({ key: 'tuitly_access_exp', value: String(session.expires_at || 0) });
+    } else {
+      await P.remove({ key: 'tuitly_access_token' });
+      await P.remove({ key: 'tuitly_access_exp' });
+    }
   } catch (_) {}
 }
 
@@ -240,6 +306,7 @@ export async function checkNativeApkUpdate(flags, enabled = true) {
   const latestVer = flags?._latest_apk_version;
   const apkUrl = flags?._latest_apk_url;
   if (!latestVer || !apkUrl) return;
+  if (!/^\d+(\.\d+){0,3}$/.test(String(latestVer)) || !/^https:\/\/[^\s"'<>]+$/i.test(String(apkUrl))) return;
   const App = capPlugin('App');
   if (!App?.getInfo) return;
   try {

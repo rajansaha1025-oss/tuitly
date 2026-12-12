@@ -1,5 +1,5 @@
-const C = 'tuitly-pro-v28-3';
-const PRECACHE = ['./', 'index.html', 'app.js', 'js/utils.js', 'js/bd-locations.js', 'js/schedule-utils.js', 'js/v18-features.js', 'js/i18n.js', 'js/v19-features.js', 'js/v20-pro.js', 'js/notifications.js', 'js/chat-pro.js', 'js/ui-pro.js', 'js/chat-head.js', 'js/native-bridge.js', 'privacy.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const C = 'tuitly-pro-v29-10';
+const PRECACHE = ['./', 'index.html', 'app.js', 'js/utils.js', 'js/bn.js', 'js/bd-locations.js', 'js/schedule-utils.js', 'js/v18-features.js', 'js/i18n.js', 'js/v19-features.js', 'js/v20-pro.js', 'js/notifications.js', 'js/chat-pro.js', 'js/ui-pro.js', 'js/chat-head.js', 'js/native-bridge.js', 'privacy.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(PRECACHE)));

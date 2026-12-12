@@ -86,7 +86,7 @@ export function renderFeeLedgerList({ fs, prof, tab = 'open', batchId = 'all', q
     const name = f.batch_members?.display_name || 'Whole Batch';
     const bname = f.batches?.name || 'Tuition';
     const isPaid = f.status === 'paid' || r <= 0;
-    const link = !isPaid ? wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(r)} baki ache. - ${prof?.name || 'Teacher'}`) : '';
+    const link = !isPaid ? wa(f.batch_members?.phone, `Assalamu Alaikum, ${name}-er ${f.billing_period} tuition fee ${taka(r)} baki ache.${localStorage.getItem('tuitly_pay_no') ? ' bKash/Nagad: ' + localStorage.getItem('tuitly_pay_no') : ''} - ${prof?.name || 'Teacher'}`) : '';
     const dueTotal = Math.max(0, +f.amount_due - +f.discount);
     const pct = dueTotal > 0 ? Math.min(100, Math.round((+f.amount_paid / dueTotal) * 100)) : 100;
 

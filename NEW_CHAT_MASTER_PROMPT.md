@@ -1,126 +1,77 @@
-# TUITLY — Master Project Handoff (Up to V17: Security Hardened + Pro Schedule Hisab)
-> **How to use in a New Chat:** Upload this ZIP (`tuitly-v17-full-handoff-pack.zip`) or attach `NEW_CHAT_MASTER_PROMPT.md` + `app.js` + `index.html` + `Tuitly_AllInOne_Patch_V6_to_V15.sql` + `Tuitly_V17_Hardening_and_Schedule_Patch.sql` in a new chat, and say:
-> *"Read NEW_CHAT_MASTER_PROMPT.md and the attached Tuitly V17 files. Continue development from V17 following all rules and Banglish style."*
+# TUITLY — Master Project Handoff (V28-5 · Web/PWA + Native Android · ৳0/month)
+
+> **How to use in a New Chat:** upload both repo ZIPs (`tuitly-main.zip`, `tuitly-native-android-main.zip`) — or at least this file + `app.js` + `index.html` + `js/` + `sw.js` — and say:
+> *"Read NEW_CHAT_MASTER_PROMPT.md and the attached files. Continue development from V28-5 following every rule and the Banglish style."*
 
 ---
 
-## 1. Project Overview
-- **App Name:** **Tuitly** (originally Gurukul, renamed to Tuitly)
-- **Purpose:** Zero-cost (**৳0/month**) Bangladesh Tuition, Batch Management & Teacher-Student Network **Web/PWA + Auto-Updating Android APK**.
-- **Design System:** Emerald (`#1B4332`) & Gold (`#D9A026`) responsive mobile-first UI, pure zero-framework HTML/CSS/ES-Module JS (no build step, directly deployable to GitHub Pages).
+## 0. Role
+You are my **senior full-stack web & Android engineer** building and maintaining **Tuitly** — a strictly **৳0/month** Bangladesh Tuition, Batch Management & Teacher–Student Network (Web/PWA + Native Android app).
 
----
+## 1. Architecture (zero-cost)
+| Layer | Tech |
+|---|---|
+| Web/PWA | Pure HTML + CSS + native ES Modules (`app.js` + `js/*.js`), **no framework, no build step**. Service Worker `sw.js` (offline cache). Hosted on **GitHub Pages**: `https://rajansaha1025-oss.github.io/tuitly/` (repo `rajansaha1025-oss/tuitly`, public). |
+| Backend | **Supabase Free**: PostgreSQL + hardened RLS, Realtime (Postgres Changes, Presence, Broadcast), Storage (`avatars` public, `chat-files`, `verification-docs` private), Deno Edge Functions `send-push`, `auto-reminder`. Client: `@supabase/supabase-js@2.49.4/+esm`. Project URL + publishable key are in `config.js` (public by design). |
+| Native Android | **Capacitor 6**, appId `app.tuitly.bd`, private repo `rajansaha1025-oss/tuitly-native-android`. `capacitor.config.json` → `server.url` = the GitHub Pages URL, so **every web push auto-updates web AND the APK** (no rebuild). Rebuild is needed only when Kotlin / manifest / Capacitor plugins change. |
+| Cloud APK builder | **GitHub Actions** `.github/workflows/build-apk.yml` (ubuntu-latest, Node 20, Java 17, Kotlin 1.9.24, `firebase-messaging:24.0.0`). Generates launcher icons + splash from `icon-512.png` (Pillow), copies `native-android-dropin/*` into the generated `android/` project, sets **versionCode = run number** and **versionName = package.json version**, builds Debug APK or Keystore-signed Release APK + AAB. Secrets: `KEYSTORE_BASE64, KEYSTORE_PASS, KEY_ALIAS, KEY_PASS`. |
+| Push (dual) | 1) Web/PWA VAPID → table `push_subscriptions`, deep links `?open=chat&id=…`, `?open=batch&id=…`, `?open=fees`, `?open=schedule`. 2) Native **FCM HTTP v1** → table `fcm_tokens`, **HIGH-priority data-only** payload (`title, body, url, tag, type, ref_id`) so `TuitlyFirebaseMessagingService.onMessageReceived()` always runs. Both are sent by one Edge Function `send-push` (zero-dependency WebCrypto OAuth2 JWT). Trigger: `t_push_webhook` (pg_net) on `notifications` INSERT, header `x-push-secret`. |
+| Keep-alive | cron-job.org pings Supabase REST so the free project never pauses. |
 
-## 2. Live Infrastructure & Credentials
-- **Live Website / PWA URL:** `https://rajansaha1025-oss.github.io/tuitly/`
-- **GitHub Frontend Repo:** `rajansaha1025-oss/tuitly`
-- **GitHub Root Repo (TWA Asset Links):** `rajansaha1025-oss.github.io` (has `.well-known/assetlinks.json` + `.nojekyll`)
-- **Android APK:** Generated via PWABuilder (`app.tuitly.bd`) — TWA auto-updates whenever GitHub Pages is updated and `sw.js` cache version is bumped.
-- **Supabase Project URL:** `https://difghtawksyjgukngiez.supabase.co`
-- **Supabase Publishable/Anon Key:** `sb_publishable_9n0q-CFJRkutcF0xQ2C8LA_-_m0MP3H`
-  - **IMPORTANT:** Requires `@supabase/supabase-js@2.49.4/+esm`.
-- **Developer Admin Email:** `mitulroy1111@gmail.com`
-- **Keep-Alive:** `cron-job.org` daily ping to Supabase REST endpoint so free tier never pauses.
-- **Auth Setup:** Google OAuth Web Client ID + Email/Password ("Confirm email" is turned OFF in Supabase Auth).
-- **Web Push Setup:** Supabase Edge Function `send-push` (JWT verification OFF) + ECDSA P-256 VAPID Secrets + `pg_net` DB trigger `t_push_webhook` on `public.notifications`.
-- **Monetization:** Teacher commission / Pro tier is OFF (`0%`) at launch; toggleable later from Developer Admin Panel (`platform_settings`).
+**Repo split:** the web repo is the source of truth for `index.html, app.js, js/*, sw.js, sql, edge functions, docs`. The native repo carries an identical copy of those files (kept in sync by hand) **plus** `.github/workflows/`, `native-android-dropin/`, `capacitor.config.json`, `package.json`, `google-services.json`. If you change a shared file, give the change for BOTH repos.
 
----
+## 2. Deployment state & order
+**Run in Supabase SQL Editor (all idempotent) in this order:**
+1. `Tuitly_Schema_V3.sql` → `ADMIN_UNLOCK.sql` (put your own email) → `Tuitly_V4_Chat_Patch.sql` → `Tuitly_V5_Notif_Patch.sql`
+2. `Tuitly_AllInOne_Patch_V6_to_V15.sql` → `Tuitly_V17_Hardening_and_Schedule_Patch.sql`
+3. `Tuitly_V15_Push_Webhook_Security.sql` — replace `PASTE_YOUR_NEW_SECRET_HERE` with a long random secret (same value as Edge secret `PUSH_WEBHOOK_SECRET`). **Never commit the edited file.**
+4. `Tuitly_V18_to_V24_AllInOne_Supabase_Upgrade.sql` (covers V18+V19+V20; V21–V28 need no extra SQL except step 5)
+5. `Tuitly_V28_FCM_and_Flags_Sync.sql` (`fcm_tokens` + RLS, `register_fcm_token` RPC, native flag defaults)
 
-## 3. Database Deployment Status
-- **Already Deployed on Supabase:**
-  1. `Tuitly_Schema_V3.sql` (24 tables, 79 Bangladesh NCTB Class 6–8, SSC 9–10, HSC 11–12 English+Bangla subjects, hardened RLS, `profile_contacts` + `profile_private`, private `chat-files` storage bucket, core RPCs: `generate_sessions`, `mark_session_missed`, `generate_fees`, `redeem_invite`, `accept_enroll_request`, `open_direct_chat`)
-  2. `ADMIN_UNLOCK.sql`
-  3. `Tuitly_V4_Chat_Patch.sql`
-  4. `Tuitly_V5_Notif_Patch.sql`
-  5. `supabase_send_push_edge_function.ts` (`send-push` Edge Function + `t_push_webhook` trigger)
-- **Ready to Run (idempotent, run in this order):**
-  1. `Tuitly_AllInOne_Patch_V6_to_V15.sql` (V6 → V15)
-  2. `Tuitly_V17_Hardening_and_Schedule_Patch.sql` (security + schedule RPCs: `ensure_sessions`, `cancel_session`, `reopen_session`, `remove_routine`)
-  3. `Tuitly_V15_Push_Webhook_Security.sql` — replace `PASTE_YOUR_NEW_SECRET_HERE` with a NEW secret (also set `PUSH_WEBHOOK_SECRET` in Edge Function secrets). NEVER commit the real secret.
+**Edge Functions:** `send-push` (Verify JWT = OFF; secrets `VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT(optional), PUSH_WEBHOOK_SECRET, FCM_SERVICE_ACCOUNT`) and `auto-reminder` (secret `CRON_REMINDER_SECRET`, header `x-cron-secret`, respects flag `auto_reminders`). See `PUSH_DEPLOY_GUIDE.txt`.
 
----
+## 3. Security rules about secrets
+- **No private key, service-account JSON, webhook secret, keystore or password may ever appear in any repo file or chat.** They live only in Supabase Edge Secrets / GitHub Secrets.
+- Safe to be public: Supabase URL, publishable/anon key, VAPID **public** key, `google-services.json` (restrict the Firebase API key by package name + SHA-1).
+- The old VAPID key pair was exposed in git history once → it **must be rotated** (see `PUSH_DEPLOY_GUIDE.txt` step 2) and `VAPID_PUBLIC_KEY` in `app.js` updated.
+- The developer contact email is intentionally public in `privacy.html` / Play Store kit.
 
-## 4. Complete Feature Inventory (V1 → V17)
-- **V1:** Emerald/Gold Dashboard, 12-hr AM/PM + Bangla time-of-day (`Vhor/Sokal/Dupur/Bikal/Sondha/Rat`), weekday dates (`Fri, 4 Dec 2026`), Notification Bell, Batch Subject Chips, Admin NCTB Subject Manager, `count_only` mode, Archive Batch, CR + Pinned Notices, Attendance, WhatsApp Reminders.
-- **V2:** Bangladesh 8 Divisions → 64 Districts → Popular Areas/Thanas picker + GPS `Use Current Location` + Explore `Nearby` sorting.
-- **V3:** Split-screen Pro Login/Sign-Up (Google + Email), Any-File Chat (inline Photo preview, PDF, Word, Excel, Notes up to 20 MB) + Voice Notes (`MediaRecorder` + inline `<audio>`).
-- **V4:** Chat tabs (`All / Notes-PDF / Photos / Voice`), In-Chat Search, Date Dividers, Timestamps, Reply Quote, Delete, 👍❤️✅ Reactions, Quiet Mode (Admin-Only), Searchable Multi-Subject Picker in New Batch.
-- **V5:** Realtime Notification Bell + Chime Sound + Chat/Payment triggers + Lock-Screen Web Push (`sw.js` push handler + `send-push` Edge Function).
-- **V6:** Direct Registered Student Search & Add in Members tab, Permanent Delete Batch & Delete Member RPCs, Full Teacher Public Profile Page, Followers Count & List modal (`👥 Followers`).
-- **V7:** Real Profile Photo Upload (`avatars` public bucket), Teacher academic fields (`university`, `department`, `study_status`, `subject_ids` specialist picker), Student academic fields (`class_level`, `group_name`, `institute`, `medium`, guardian info).
-- **V8:** Student `Leave Batch` RPC (keeps history + notifies teacher), Teacher `Remove (Keep History)` + `Delete`, Direct `💬 Message` & `WhatsApp` on Explore Teacher Cards without joining a batch.
-- **V9:** 3-tab Search (`Teachers` | `Open Batches` | `Students`) in both Teacher & Student modes + quick `+ Add to Batch` from Students search + Auto-Notify Followers on new Public Batch + `⭐ New Batches From Teachers You Follow` home feed.
-- **V10:** Teacher Free Time-Slot Availability (`free_slots`), 1-Day Free Demo Class Request (`request_type = 'demo'`), Verified Student Star Ratings & Reviews (`reviews`), 1-Click Shareable Teacher Profile Link (`?teacher=<uuid>`).
-- **V11:** Direct Registered Student Search & Connect right inside **New Tuition / Batch** form (offline fallback if left empty) + **Per-Day Different Time Weekly Routine Builder** (separate Start/End time per weekday + Remove slot) + **`+ Add Specific Date Class`** modal.
-- **V12:** **Offline → Registered Student Account Linker** (`link_offline_member` & `search_linkable_accounts` RPCs): connect any existing offline student record to their newly registered Tuitly account from Dashboard card or Members tab with **100% schedule, attendance & fee history preserved**.
-- **V13:** **In-App Message Tuition Invitation Card** (`accept_chat_invite` RPC + `[TUITLY_INVITE|batchId|inviteCode|batchName]` interactive chat bubble with 1-tap `✓ Accept & Join Tuition`) + **Convert Single Tuition → Group Batch** (`convertToBatchModal`) + **Edit Tuition/Batch Details** (`editBatchModal`).
-- **V14:** **Mixed Registered + Unregistered Member Summary** + **Individual Member Fee Edit** (`✏️ Edit Fee`) + **Dual-Mode Fee Accounting** (`👤 Generate Per-Person`, `👥 + Full-Batch Fee` lump-sum using `member_id: null`, `➕ Single Student Fee`, `Edit / Discount`, and `All / Per-Person / Full-Batch / Due` filters).
+## 4. Feature inventory
+**V1–V17 (core):** Emerald `#1B4332` / Gold `#D9A026` mobile-first UI; dual roles (Teacher/Student) with instant switcher; Bangladesh Division→District→Area picker + GPS; Explore (Teachers / Open Batches / Students tabs, Nearby sort); 3-step New Tuition builder (Group Batch / Single, fee presets, weekly routine presets `Sat·Mon·Wed`, `Sun·Tue·Thu`, `Sat–Thu`, auto 30-day sessions); Named/Linked members **and** Count-Only mode (1-tap upgrade, no data loss); offline→registered account linker; chat invite card `[TUITLY_INVITE|batchId|code|name]`; convert Single→Group; edit batch; follow/followers; reviews, free demo class, free slots, shareable teacher link `?teacher=<uuid>`; attendance, WhatsApp reminders, CR + pinned notices; fee ledger (per-person + full-batch lump-sum with `member_id = NULL`); realtime notifications + chime; avatars; NCTB subject manager; V17 schedule system (weekly routine, week calendar, class log & hisab, postpone/off/missed/undo, rolling `ensure_sessions`, `js/schedule-utils.js` unit-tested); security hardening (`jsq()`, exact-email search, RPC EXECUTE revoked from anon, fail-closed push secret).
 
----
+**V18–V20 (Pro Suite, all admin-switchable):** Dark mode, Aajker Class hero, Holiday Calendar (bulk Class Off), BN/EN toggle, onboarding + PWA install banner, pull-to-refresh + quick FAB, Visiting Card PNG, 1-tap All Present + absent WhatsApp alert, income/due chart, CSV/JSON export, phone privacy controls, referral link `?ref=`, image compression, printable monthly attendance register, broadcast notice, schedule clash detector, fee receipts, exams/marks + progress report, guardian read-only portal `?guardian=<token>`, teacher NID verification (private bucket + admin approve), homework tracker, syllabus tracker, expense tracker, auto-reminder cron, featured teachers, pro batch limit. Play Store kit: `privacy.html`, `PLAY_STORE_LISTING_KIT.md`.
 
-- **V15 (Security & Housekeeping Hardening):**
-  - Fixed Chat Invite Card XSS (replaced inline `onclick` interpolation with `data-*` attributes + delegated click handler + strict UUID validation).
-  - Hardened `accept_chat_invite` RPC (rejects invalid invite codes instead of falling back; verifies genuine teacher-sent direct chat invite message for non-code invites).
-  - Hardened `send-push` Edge Function with `x-push-secret` shared header (`PUSH_WEBHOOK_SECRET`) + included `Tuitly_V15_Push_Webhook_Security.sql`.
-  - Fixed email substring enumeration in `search_registered_students`, `search_students_directory`, and `search_linkable_accounts` (exact case-insensitive email match only).
-  - Fixed Explore → Students Class/Group filter bug (`setExStuCls`, `setExStuGrp` properly exported on `window`).
-  - Upgraded `sw.js` to `tuitly-pro-v16` (precaches manifest & icons, navigates existing window on notification click) and bundled `Tuitly_V4_Chat_Patch.sql` + `Tuitly_V5_Notif_Patch.sql` for complete reference.
+**V21–V24 (Pro Chat & Notifications):** Smart deep-link push; Notification Center (`All/Unread/Chat/Classes/Fees`, mark all read, mute); WhatsApp-style chat inbox (`All/Groups/Direct`, avatars, relative time, unread dots), presence (`Online now`), typing broadcast, voice notes, photo lightbox, replies/reactions, teacher quick-reply chips; profile-strength meter + full-app UI polish; Pro Schedule groups; mobile chat composer fix (V24.2).
 
-- **V16 (Modular ES Architecture + Pro UI/UX Polish):**
-  - Clean zero-build native ES module split: `js/utils.js` (formatters, `toast`, accessible `ask` modal with Escape/Enter/auto-focus, `emptyState`, `skeletonView`, `errorState`) & `js/bd-locations.js` (8 Divisions, 64 Districts, Areas, GPS picker).
-  - Shimmer skeleton loading state (zero-flicker 180ms threshold), graceful error state with `↻ Retry`, live Offline/Online network banner, polished empty states, `.tag.ok`/`.tag.warn` badge styling, `:focus-visible` accessibility rings, smooth fade/slide animations (with `prefers-reduced-motion` support), and `sw.js` v16 precaching `js/` modules.
+**V25–V28 (Native Pro):** draggable in-app Floating Chat Head + inline quick reply (`js/chat-head.js`); Android lock-screen **Direct Reply** (`DirectReplyReceiver.kt`), Android 11+ **Chat Bubbles** (`BubbleActivity.kt`), **Today's Classes widget** (`TuitlyTodayWidget.kt`), haptics, status-bar sync, hardware back navigation, offline 15-min local class alarms, native share sheet, **biometric app lock**, **in-app APK update bar** (V27). V28: FCM sender in `send-push`, `register_fcm_token` RPC (shared-phone safe), FCM token removed on sign-out, login token shared to native Direct Reply via `@capacitor/preferences` (`syncNativeAuth`), durable login session mirror (`durableAuthStorage`), Admin "Android APK Update Notice" card, feature-switch save no longer wipes hidden `_latest_apk_*` keys.
 
-- **V17 (Security completion + Pro Schedule Hisab):**
-  - XSS: every inline-handler string now goes through `jsq()` (exported from `js/utils.js`). **RULE: inside `onclick="fn(...)"` ALWAYS use `${jsq(value)}`; never `'${esc(value)}'`.**
-  - `Tuitly_V17_Hardening_and_Schedule_Patch.sql`: invite-join verification + seat limit, exact-email search, teacher-only linker, unique active membership, avatar MIME allowlist, RPC EXECUTE revoked from anon.
-  - Edge Function `send-push` fails closed (needs `PUSH_WEBHOOK_SECRET`); secret removed from repo files.
-  - **Schedule system (Classes tab, `js/schedule-utils.js` pure + unit-tested via `node tests/schedule.test.mjs`):**
-    - 📅 *Standard Weekly Routine* table (week runs Sat→Fri) with per-day times, remove slot.
-    - 🗓️ *Week Calendar* with ◀ This week ▶ navigation; each class shows ✅ Held / 🔁 Postponed (→ new date/time) / 🚫 Class Off (reason) / ⚠️ Missed / 🕒 Upcoming; makeup classes show "Makeup for <date>".
-    - 📒 *Class Log & Hisab* per month: Held, Postponed, Class Off, Missed, Upcoming, Not-updated counts, Held-rate bar, every-class list, WhatsApp "Share Report".
-    - ⏰ Past classes still `scheduled` are flagged "Needs update" (banner + card badge).
-    - Actions: ✅ Held, 🔁 Postpone (specific date or end-of-routine; RPC `mark_session_missed` makeup/extend), 🚫 Class Off (`cancel_session`), ⚠️ Missed (policy skip), ↩ Undo (`reopen_session`).
-    - Rolling generation: `ensure_sessions` keeps the next 30 days generated (Asia/Dhaka date) whenever a teacher opens a batch's Classes tab or the Schedule page.
-    - Students see Postponed / Class Off / Makeup status on their Upcoming Classes cards.
-    - Stat definition: `slots` = all classes except 'rescheduled' originals (their makeup counts instead) → Held rate = held / slots.
+**Admin Control Panel (33 ON/OFF flags)** — `profiles.is_developer = true`; opens from the 🛡️ **Admin Panel** item (sidebar + mobile top-bar shield button, `go('admin')`). Flags live in `platform_settings.feature_flags` (JSONB); defaults + labels in `js/v18-features.js` (`DEFAULT_FLAGS`, `FLAG_META` — keep both in sync; JS defaults win when DB lacks a key). Flags: `dark_mode, today_dashboard, holiday_calendar, fee_receipt, exam_marks, guardian_link, teacher_nid_verify, bn_en_toggle, onboarding_pwa, quick_fab_refresh, visiting_card, homework_tracker, syllabus_tracker, quick_attendance, income_charts, expense_tracker, data_export, auto_reminders, privacy_controls, referral_system, image_compress, attendance_register, broadcast_notice, clash_detector, featured_teachers, pro_limits, chat_heads_quick_reply, native_haptics, native_back_nav, native_local_alarms, native_share_sheet, native_biometric_lock, native_apk_updater`. Keys starting with `_` (e.g. `_latest_apk_version`, `_latest_apk_url`) are hidden settings and must be preserved on save.
 
-## 5. Critical Technical Rules & Constraints (DO NOT BREAK)
-1. **Zero-Cost Strictly (৳0/month):** Never introduce paid APIs or services requiring an international credit card.
-2. **No Browser Dialogs:** Never use `alert()`, `confirm()`, or `prompt()`. Always use in-page `ask()` modals and `toast()`.
-3. **ESM Syntax & Window Exports:** `app.js` is loaded as `<script type="module">`. Every function called from inline HTML `onclick="..."` MUST be exported in `Object.assign(window, { ... })` at the bottom of `app.js`. Always verify with `cp app.js /tmp/check.mjs && node --check /tmp/check.mjs`.
-4. **Service Worker Cache Bump:** Always bump `const C = 'tuitly-pro-vXX';` in `sw.js` on every update (current: `tuitly-pro-v17`) so GitHub Pages + PWABuilder Android APK auto-update cleanly. Never leave `sw.js` empty.
-5. **Existing DB Constraints:**
-   - `messages.msg_type` CHECK only allows `('text','image','pdf','file')`. Voice notes intentionally use `msg_type: 'file'` with `file_name: 'voice_note_<ts>.webm'`. In-app tuition invites use `msg_type: 'text'` with `[TUITLY_INVITE|batchId|inviteCode|batchName]` prefix.
-   - `fees.member_id` is nullable (`NULL` = Full-Batch lump-sum fee, UUID = Per-Person fee).
-6. **User Communication Style:**
-   - Respond in warm, crisp, practical **Banglish** (Bengali in Latin script).
-   - Always format dates with weekday (`Fri, 4 Dec 2026`) and 12-hour AM/PM time with Bangla time-of-day in brackets (`Vhor`, `Sokal`, `Dupur`, `Bikal`, `Sondha`, `Rat`).
+## 5. Critical technical rules (DO NOT BREAK)
+1. **৳0/month:** no paid API/service, nothing needing an international card. Warn BEFORE suggesting anything that could cost money.
+2. **No browser dialogs** (`alert/confirm/prompt`). Use `ask()` modal and `toast()`.
+3. **ESM + window exports:** every function used in inline `onclick="…"` must be in `Object.assign(window, {…})` at the bottom of `app.js`. Verify: `cp app.js /tmp/c.mjs && node --check /tmp/c.mjs` and `node tests/schedule.test.mjs`.
+4. **XSS:** inside inline handlers ALWAYS `${jsq(value)}`, never `'${esc(value)}'`; HTML text via `esc()`. Validate URLs (`https://`) before putting them in `href`.
+5. **Service Worker:** bump `const C = 'tuitly-pro-vXX-Y'` in `sw.js` on EVERY frontend change (current **`tuitly-pro-v28-5`**), and add any new `js/` module to `PRECACHE`. Never leave `sw.js` empty.
+6. **DB constraints:** `messages.msg_type` ∈ `('text','image','pdf','file')` — voice notes use `'file'` + `voice_note_<ts>.webm`; invites use `'text'` with the `[TUITLY_INVITE|…]` prefix. `fees.member_id` nullable (NULL = full-batch fee). New tables → `ENABLE ROW LEVEL SECURITY` + explicit policies; `SECURITY DEFINER` functions need `SET search_path = public` and `REVOKE … FROM PUBLIC, anon`.
+7. **Native rules:** FCM payloads are data-only + HIGH priority. Kotlin/manifest changes go to `native-android-dropin/` (CI copies them). Adding a Capacitor plugin = add to `package.json` (needs an APK rebuild; JS must no-op safely when the plugin is missing). Android `versionCode` is set by CI (run number) — never hand-edit.
+8. **Dates/time style:** weekday dates (`Fri, 4 Dec 2026`), 12-hour AM/PM with Bangla time-of-day in brackets (`Vhor, Sokal, Dupur, Bikal, Sondha, Rat`). Dhaka timezone (`Asia/Dhaka`, UTC+6).
 
----
+## 6. Rules of Engagement (how you reply)
+- Reply in warm, crisp **Banglish** (Bengali in Latin script).
+- **Plan first in ≤5 lines, then code.** For non-trivial work state assumptions in one line instead of asking many questions.
+- Output **complete files / functions** (not vague fragments) for every changed file; SQL must be idempotent with RLS; Edge Functions Deno-compatible.
+- After coding: list **changed files**, **what to run in Supabase**, **what to test**, and whether `sw.js` was bumped. Run the checks in rule 3 before saying "done".
+- If a change would break the ৳0 rule, touch secrets, or need an APK rebuild — say so clearly first.
 
-## 6. Included Files in This Handoff Pack
-- `NEW_CHAT_MASTER_PROMPT.md` — This complete master context file
-- `index.html` — Current V17 frontend shell & CSS
-- `app.js` — Current V17 application logic (ESM verified)
-- `config.js` — Live Supabase URL & publishable key
-- `manifest.webmanifest` — PWA manifest (`Tuitly`)
-- `sw.js` — Service Worker (`tuitly-pro-v16`, cache cleanup + push notifications)
-- `icon-192.png`, `icon-512.png` — Tuitly PWA/APK app icons
-- `Tuitly_Schema_V3.sql` — Base PostgreSQL schema & RLS reference
-- `Tuitly_AllInOne_Patch_V6_to_V15.sql` — Single idempotent SQL patch for V6–V15
-- `Tuitly_V17_Hardening_and_Schedule_Patch.sql` — V17 security + schedule RPCs
-- `js/schedule-utils.js` + `tests/schedule.test.mjs` — schedule logic + unit tests
-- `V17_CHANGELOG_AND_DEPLOY.md` — what changed + deploy steps
-- `supabase_send_push_edge_function.ts` — Supabase Edge Function for Web Push
-- `ADMIN_UNLOCK.sql` — Developer admin promotion query
+## 7. Known open items (as of V28-5)
+- **Play Store target API:** since 31 Aug 2026 Google Play requires new apps/updates to **target Android 16 (API 36)**. Capacitor 6 defaults to API 34 → needs a planned migration (Capacitor 8 / newer AGP+Gradle, Node 22, Java 21) tested through GitHub Actions. Sideloaded APK is unaffected.
+- **APK hosting:** the native repo is private, so its Releases/Artifacts are not downloadable by users. Host the release APK at a public HTTPS link (e.g. a Release on the public web repo) and put it in Admin → "Android APK Update Notice".
+- **Rotate VAPID keys** (old private key was committed once) and set `FCM_SERVICE_ACCOUNT` to activate native push.
+- `well-known/assetlinks.json` belongs to the old TWA build (`io.github.rajansaha1025_oss.twa`) and is not needed for the Capacitor app.
 
----
+## 8. File map
+`index.html` (shell+CSS) · `app.js` (core logic) · `js/` utils, bd-locations, schedule-utils, i18n, notifications, chat-pro, chat-head, ui-pro, native-bridge, v18-features, v19-features, v20-pro · `sw.js` · `config.js` · `manifest.webmanifest` · `privacy.html` · `tests/schedule.test.mjs` · `supabase_send_push_edge_function.ts` · `supabase_auto_reminder_edge_function.ts` · `Tuitly_*.sql` · `V17–V20_CHANGELOG_AND_DEPLOY.md` · `PUSH_DEPLOY_GUIDE.txt` · `PLAY_STORE_LISTING_KIT.md`. Native repo adds: `.github/workflows/build-apk.yml`, `native-android-dropin/` (Kotlin + manifest + widget res + legacy FCM sql), `capacitor.config.json`, `package.json`, `google-services.json`, `www/index.html` (stub).
 
-## 7. Planned Future Backlog (If User Requests Later)
-- Fee Payment Receipt (Image / Printable PDF)
-- Weekly Exam / Class Test Marks Tracker
-- Homework / Assignment Tracker
-- Guardian Read-Only Progress Link
-- Bangla / English UI Toggle
-- Chapter / Syllabus Progress Tracker
+## 9. Backlog (only if I ask)
+Capacitor→API 36 migration · public APK hosting flow · iOS/Play listing polish · monetization toggles (`pro_limits`, commission in `platform_settings`).
