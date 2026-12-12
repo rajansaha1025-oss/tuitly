@@ -136,7 +136,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g);box-s
 }
 
 .bell-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:#F8FAFC;color:var(--g);cursor:pointer}
-.bell-btn:hover{background:var(--g-soft)}
+.bell-btn:hover,.bell-btn.on{background:var(--g-soft);border-color:var(--g)}.prof-top-btn{padding:0;border:2px solid var(--line);border-radius:50%;background:transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;transition:border-color .15s}.prof-top-btn.on,.prof-top-btn:hover{border-color:var(--g)}@media(max-width:480px){header.top{gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px}header.top b{font-size:15px}header.top .bell-btn{width:34px;height:34px}header.top .chip{padding:5px 8px;font-size:12px}}
 .bell-dot{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--bad);color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}
 .sub-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .sub-chip{font-size:11px;font-weight:600;background:#F8FAFC;border:1px solid var(--line);color:#334155;padding:2px 8px;border-radius:6px}

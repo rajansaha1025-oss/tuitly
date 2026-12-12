@@ -341,14 +341,16 @@ function shell(html) {
   const sw = tp && sp ? `<button class="chip" onclick="switchMode()">${mode === 'teacher' ? 'Teacher' : 'Student'} ⇄</button>` : '';
   const langBtn = flagOn('bn_en_toggle') ? `<button class="chip" onclick="onToggleLang()" title="Switch Bangla / English">${getLang() === 'bn' ? 'EN' : 'বাংলা'}</button>` : '';
   const dmBtn = flagOn('dark_mode') ? `<button class="bell-btn" onclick="onToggleTheme()" title="Toggle Dark / Light Mode" aria-label="Toggle Dark Mode" style="font-size:16px">${themeIcon()}</button>` : '';
+  const adminTopBtn = prof?.is_developer ? `<button class="bell-btn ${view.n === 'admin' ? 'on' : ''}" onclick="go('admin')" title="Admin Panel" aria-label="Admin Panel">${svg('shield')}</button>` : '';
+  const profTopBtn = `<button class="prof-top-btn ${view.n === 'profile' ? 'on' : ''}" onclick="go('profile')" title="Profile" aria-label="Profile">${avatarHtml(prof?.photo_url, prof?.name, 'sm')}</button>`;
   $app.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand"><img src="icon-192.png" width="38" height="38" alt="Tuitly" style="border-radius:10px"><div style="flex:1"><b>TUITLY</b><span>${mode === 'teacher' ? 'Teacher Workspace' : 'Student Portal'}</span></div>${dmBtn}<button class="bell-btn" data-notif-bell onclick="openNotifs()" title="Notifications" aria-label="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}</button></div>
       ${nav}
-      <div class="who"><div style="display:flex;align-items:center;gap:9px;margin-bottom:4px">${avatarHtml(prof?.photo_url, prof?.name, 'sm')}<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(prof?.name || 'User')}</b><span class="muted">${mode === 'teacher' ? 'Teacher' : 'Student'}</span></div></div>${sw}</div>
+      <div class="who"><div style="display:flex;align-items:center;gap:9px;margin-bottom:4px;cursor:pointer" onclick="go('profile')" title="Open Profile">${avatarHtml(prof?.photo_url, prof?.name, 'sm')}<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(prof?.name || 'User')}</b><span class="muted">${mode === 'teacher' ? 'Teacher' : 'Student'}</span></div></div>${sw}</div>
     </aside>
     <div class="mw">
-      <header class="top"><img src="icon-192.png" width="32" height="32" alt="Tuitly" style="border-radius:8px"><b>TUITLY</b><span class="grow"></span>${langBtn}${sw}${dmBtn}<button class="bell-btn" data-notif-bell onclick="openNotifs()" title="Notifications" aria-label="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}</button></header>
+      <header class="top"><img src="icon-192.png" width="30" height="30" alt="Tuitly" style="border-radius:8px;cursor:pointer" onclick="go('home')"><b style="cursor:pointer" onclick="go('home')">TUITLY</b><span class="grow"></span>${langBtn}${sw}${dmBtn}${adminTopBtn}<button class="bell-btn" data-notif-bell onclick="openNotifs()" title="Notifications" aria-label="Notifications">${svg('bell')}${unreadCount ? `<span class="bell-dot">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}</button>${profTopBtn}</header>
       <div id="netBanner" class="net-banner" style="display:${navigator.onLine ? 'none' : 'block'}">📡 You are offline — showing cached data</div>
       ${renderPwaInstallBar(flagOn('onboarding_pwa'))}
       <main class="view-in">${html}</main>
@@ -1550,7 +1552,7 @@ async function studentHome() {
       return `<div class="card fee-pro-card ${r <= 0 ? 'is-paid' : ''}" style="margin:0">
         <div class="badges"><b>${esc(f.batches?.name)}</b>${tag(f.status)}</div>
         <div class="muted" style="margin-top:4px">${esc(f.billing_period)} · ${r > 0 ? `<b>${taka(r)}</b> due` : `<b style="color:var(--ok)">Paid ${taka(f.amount_paid)}</b>`}</div>
-        ${flagOn('fee_receipts') && (+f.amount_paid > 0) ? `<div style="margin-top:7px"><button class="btn sm ghost" onclick="onOpenReceipt('${f.id}')">🧾 Receipt</button></div>` : ''}
+        ${flagOn('fee_receipt') && (+f.amount_paid > 0) ? `<div style="margin-top:7px"><button class="btn sm ghost" onclick="onOpenReceipt('${f.id}')">🧾 Receipt</button></div>` : ''}
       </div>`;
     }).join('') || emptyState('💳', 'No fee records yet', 'Your monthly or cycle tuition fees will show up here.')}</div>
     ${ns.length ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><h3 style="margin:0">🔔 Recent Alerts</h3><button class="link" onclick="openNotifs()">View All →</button></div><div class="grid2" style="margin-top:8px">${ns.slice(0, 4).map(n => `<div class="card" style="margin:0"><b>${esc(n.title)}</b><div class="muted" style="font-size:12.5px;margin-top:2px">${esc(n.body)}</div></div>`).join('')}</div>` : ''}
@@ -1649,12 +1651,12 @@ async function feesView() {
       <input id="feeLedgerSearch" value="${esc(feeLedgerQ)}" placeholder="Search student or month..." oninput="setFeeLedgerQ(this.value)" style="margin:0;max-width:200px;padding:6px 10px;font-size:12.5px">
     </div>
   </div>
-  <div id="feeLedgerList">${renderFeeLedgerList({ fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipts') })}</div>`);
+  <div id="feeLedgerList">${renderFeeLedgerList({ fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipt') })}</div>`);
 }
 function refreshFeeLedgerDom() {
   if (!feeLedgerCache) return;
   const el = document.getElementById('feeLedgerList');
-  if (el) el.innerHTML = renderFeeLedgerList({ fs: feeLedgerCache.fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipts') });
+  if (el) el.innerHTML = renderFeeLedgerList({ fs: feeLedgerCache.fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipt') });
   document.querySelectorAll('#feeLedgerTabs button').forEach((b, idx) => {
     const keys = ['open', 'paid', 'all'];
     b.classList.toggle('on', keys[idx] === feeLedgerTab);
@@ -2709,8 +2711,14 @@ async function onOpenHoliday() {
   await openHolidayModal(sb, q, bs, () => draw());
 }
 async function onOpenReceipt(feeId, batchName, studentName, studentPhone) {
-  const f = await q(sb.from('fees').select('*').eq('id', feeId).single());
-  openFeeReceipt({ fee: f, batchName, teacherName: prof?.name || 'Teacher', studentName, studentPhone });
+  const f = await q(sb.from('fees').select('*,batches(name,profiles!teacher_id(name)),batch_members(display_name,phone)').eq('id', feeId).single());
+  openFeeReceipt({
+    fee: f,
+    batchName: batchName || f?.batches?.name || 'Tuition Batch',
+    teacherName: f?.batches?.profiles?.name || prof?.name || 'Teacher',
+    studentName: studentName || f?.batch_members?.display_name || prof?.name || 'Student',
+    studentPhone: studentPhone || f?.batch_members?.phone || ''
+  });
 }
 async function onCreateExam(bid) { await createExamModal(sb, me, allSubs, bid, () => draw()); }
 async function onEnterMarks(eid, bid, title, tm) { await enterMarksModal(sb, q, eid, bid, title, tm, () => draw()); }
