@@ -12,7 +12,7 @@ import { isSoundMuted, showHeadsUpBanner, openProNotifCenter, navigateFromNotif 
 import { markRoomSeen, linkifyEscaped, copyChatText, scrollToMsg, openImageLightbox, TEACHER_QUICK_REPLIES, renderProChatInbox } from './js/chat-pro.js';
 import { calcProfileCompletion, renderProfileProgress, renderFeeProgressBar, renderFeeLedgerList, buildDueSummaryText, greetingLine, renderScheduleGrouped } from './js/ui-pro.js';
 import { pushChatHead, setChatHeadVisibility, clearChatHeadForRoom } from './js/chat-head.js';
-import { nativeHaptic, syncNativeStatusBar, initNativeBackButton, nativeShare, scheduleTodayClassAlarms, initNativeFcm, syncNativeAuth, durableAuthStorage, unregisterNativeFcm, maybeEnforceBiometricLock, toggleBiometricPref, renderBiometricProfileCard, initNativeAppLinks, checkNativeApkUpdate } from './js/native-bridge.js';
+import { isNativeApp, nativeHaptic, syncNativeStatusBar, initNativeBackButton, nativeShare, scheduleTodayClassAlarms, initNativeFcm, syncNativeAuth, durableAuthStorage, unregisterNativeFcm, maybeEnforceBiometricLock, toggleBiometricPref, renderBiometricProfileCard, initNativeAppLinks, checkNativeApkUpdate } from './js/native-bridge.js';
 
 const $app = document.getElementById('app');
 
@@ -27,8 +27,46 @@ const q = async p => { const { data, error } = await p; if (error) { toast(error
 let me, prof, tp, sp, mode, appFlags = { ...DEFAULT_FLAGS }, freeBatchLimit = 999, view = { n: 'home' }, tab = 'members', bFilter = 'active', batchQ = '', schedFilter = 'all', feeFilter = 'all', feeLedgerTab = 'open', feeLedgerBatch = 'all', feeLedgerQ = '', feeLedgerCache = null, subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', chatInboxFilter = 'all', chatInboxQ = '', chatInboxCache = null, typingTimerMap = {}, lastTypingSent = 0, replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '', nbLinkedStudents = [];
 
 /* ---------- auth & roles ---------- */
+let nativeOAuthWired = false;
+function wireNativeOAuthCallback() {
+  if (nativeOAuthWired || !isNativeApp()) return;
+  nativeOAuthWired = true;
+  initNativeAppLinks(async (params, fullUrl) => {
+    if (fullUrl && fullUrl.startsWith('app.tuitly.bd://auth-callback')) {
+      try {
+        const hashPart = fullUrl.includes('#') ? fullUrl.split('#')[1] : '';
+        const hp = new URLSearchParams(hashPart);
+        const at = hp.get('access_token'), rt = hp.get('refresh_token');
+        const code = params.get('code');
+        if (at && rt) {
+          await sb.auth.setSession({ access_token: at, refresh_token: rt });
+          toast('Signed in with Google!', 'ok');
+          return boot();
+        }
+        if (code) {
+          await sb.auth.exchangeCodeForSession(code);
+          toast('Signed in with Google!', 'ok');
+          return boot();
+        }
+      } catch (e) {
+        toast('Google login error: ' + (e?.message || e), 'bad');
+      }
+      return;
+    }
+    const tId = params.get('teacher'), op = params.get('open'), oid = params.get('id'), gt = params.get('guardian');
+    if (gt) { renderGuardianPortal($app, sb, gt); return; }
+    if (!me) return;
+    if (tId) { go('teacherProfile', { id: tId }); return; }
+    if (op === 'chat' && oid) { go('chat', { room: oid }); return; }
+    if (op === 'batch' && oid) { go(mode === 'teacher' ? 'batch' : 'home', mode === 'teacher' ? { id: oid } : {}); return; }
+    if (op === 'fees') { go(mode === 'teacher' ? 'fees' : 'home'); return; }
+    if (op === 'schedule') { go(mode === 'teacher' ? 'schedule' : 'home'); return; }
+  });
+}
+
 async function boot() {
   applyTheme(true);
+  wireNativeOAuthCallback();
   const gTok = new URLSearchParams(location.search).get('guardian');
   if (gTok) return await renderGuardianPortal($app, sb, gTok);
   const { data: { session } } = await sb.auth.getSession();
@@ -145,7 +183,18 @@ function loginView(msg = '', isOk = false) {
     el.type = show ? 'text' : 'password';
     $('#pwToggle').textContent = show ? 'Hide' : 'Show';
   };
-  $('#g').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+  $('#g').onclick = async () => {
+    if (isNativeApp()) {
+      const { data, error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: 'app.tuitly.bd://auth-callback', skipBrowserRedirect: true }
+      });
+      if (error) return loginView(error.message);
+      if (data?.url) window.open(data.url, '_system');
+      return;
+    }
+    sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+  };
   $('#authSubmit').onclick = async () => {
     const email = val('em'), password = document.getElementById('pw').value;
     if (!email || password.length < 6) return loginView('Enter a valid email and at least 6-character password.');

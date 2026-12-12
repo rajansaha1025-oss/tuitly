@@ -335,7 +335,7 @@ export function initNativeAppLinks(onDeepLink) {
       if (!url) return;
       try {
         const u = new URL(url);
-        if (onDeepLink) onDeepLink(u.searchParams);
+        if (onDeepLink) onDeepLink(u.searchParams, url);
       } catch (_) {}
     });
   } catch (_) {}
