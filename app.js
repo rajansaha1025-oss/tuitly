@@ -327,6 +327,21 @@ function startNotifStream() {
 }
 
 async function enableMobilePush() {
+  if (isNativeApp()) {
+    const Push = window.Capacitor?.Plugins?.PushNotifications;
+    if (!Push) return toast('Native push plugin not found in this APK', 'bad');
+    try {
+      const perm = await Push.requestPermissions();
+      if (perm?.receive !== 'granted') return toast('Allow Notifications in Phone Settings -> Apps -> Tuitly', 'bad');
+      await initNativeFcm(sb, me, data => navigateFromNotif({ type: data?.type, ref_id: data?.ref_id }, go, mode));
+      await Push.register();
+      toast('🔔 Native Android Push Enabled!', 'ok');
+      draw();
+    } catch (err) {
+      toast('Native push setup: ' + (err?.message || err), 'bad');
+    }
+    return;
+  }
   if (!('Notification' in window) || !('serviceWorker' in navigator)) {
     return toast('Push notifications are not supported in this browser', 'bad');
   }
