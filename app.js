@@ -1823,7 +1823,7 @@ async function generateAllMonthFees(ym) {
 }
 
 async function feesView() {
-  const { start: mStart, end: mEnd } = monthBounds(feeMonth);
+  const [mStart, mEnd] = monthBounds(feeMonth);
   const [fsAll, bs, bms, mSess, exps] = await Promise.all([
     q(sb.from('fees').select('*,batches(name,type,fee_type),batch_members(display_name,phone)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(400)),
     q(sb.from('batches').select('*').eq('teacher_id', me.id).neq('status', 'archived').order('created_at', { ascending: false })),
