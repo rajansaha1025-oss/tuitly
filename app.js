@@ -1833,7 +1833,7 @@ async function pauseBatchMonthModal(bid) {
     { name: 'from', type: 'date', label: 'Off From Date', value: defaultFrom },
     { name: 'to', type: 'date', label: 'Off Until Date', value: mEnd },
     { name: 'rsn', label: 'Reason (optional)', value: 'Month Off / Student on break' },
-    { name: 'delBill', type: 'select', label: 'Unpaid bill for that month?', options: [['no', 'Keep bill as is'], ['yes', 'Remove unpaid (৳0 paid) bill for that month']] }
+    { name: 'delBill', type: 'select', label: 'Unpaid bill for that month?', options: [['yes', 'Remove unpaid (৳0 paid) bill for that month'], ['no', 'Keep bill as is']] }
   ], 'Pause & Cancel Classes');
   if (!r || !r.from || !r.to) return;
   if (r.from > r.to) return toast('From Date must be on or before To Date', 'bad');
@@ -1871,7 +1871,25 @@ async function editFeeModal(fid, curAmt, curDisc) {
 }
 async function genFees(bid, period) {
   const n = await q(sb.rpc('generate_fees', { p_batch: bid, p_period: period }));
-  toast(n ? n + ' fee records created' : 'Fees for this month already exist', 'ok'); draw();
+  if (Number(n) > 0) {
+    toast(`✅ ${n} bill${Number(n) === 1 ? '' : 's'} created for ${monthLabel(period)}!`, 'ok');
+    return draw();
+  }
+  const { data: ex } = await sb.from('fees').select('id').eq('batch_id', bid).eq('billing_period', period).limit(1);
+  if (ex && ex.length) {
+    toast(`Bills for ${monthLabel(period)} already exist`, 'ok');
+    return draw();
+  }
+  const b = await q(sb.from('batches').select('id,name,default_fee,member_mode,member_count').eq('id', bid).single());
+  const amt = b.member_mode === 'count_only'
+    ? (Number(b.default_fee) || 0) * Math.max(1, Number(b.member_count) || 1)
+    : (Number(b.default_fee) || 0);
+  await q(sb.from('fees').insert({
+    teacher_id: me.id, batch_id: bid, billing_period: period,
+    amount_due: amt, due_date: addDays(7)
+  }));
+  toast(`✅ Bill created for ${monthLabel(period)} (${taka(amt)})!`, 'ok');
+  draw();
 }
 async function receive(feeId, remaining) {
   const r = await ask('Record Fee Payment', [
@@ -2281,10 +2299,17 @@ function setFeeScope(sc) {
   draw();
 }
 async function generateAllMonthFees(ym) {
-  const bs = await q(sb.from('batches').select('id,name,type,member_mode,default_fee,member_count').eq('teacher_id', me.id).eq('status', 'active'));
+  const [mStart, mEnd] = monthBounds(ym);
+  const [bs, mSess] = await Promise.all([
+    q(sb.from('batches').select('id,name,type,member_mode,default_fee,member_count').eq('teacher_id', me.id).eq('status', 'active')),
+    q(sb.from('class_sessions').select('batch_id,status').eq('teacher_id', me.id).gte('session_date', mStart).lte('session_date', mEnd))
+  ]);
   if (!bs.length) return toast('No active tuitions or batches found', 'bad');
-  let created = 0;
+  let created = 0, skippedOff = 0;
   for (const b of bs) {
+    const bSess = mSess.filter(s => s.batch_id === b.id);
+    const isOff = bSess.some(s => s.status === 'cancelled') && !bSess.some(s => s.status === 'held' || s.status === 'scheduled');
+    if (isOff) { skippedOff++; continue; }
     try {
       const n = await sb.rpc('generate_fees', { p_batch: b.id, p_period: ym });
       if (!n.error && Number(n.data) > 0) created += Number(n.data);
@@ -2301,7 +2326,7 @@ async function generateAllMonthFees(ym) {
       }
     } catch (_) {}
   }
-  toast(created ? `✅ ${created} fee bill(s) generated for ${monthLabel(ym)}!` : `All bills for ${monthLabel(ym)} already exist`, 'ok');
+  toast(created ? `✅ ${created} bill(s) generated for ${monthLabel(ym)}${skippedOff ? ` (${skippedOff} month-off skipped)` : ''}!` : (skippedOff ? `All active bills exist (${skippedOff} month-off skipped)` : `All bills for ${monthLabel(ym)} already exist`), 'ok');
   draw();
 }
 
@@ -2342,11 +2367,14 @@ async function feesView() {
     const missed = bSess.filter(s => s.status === 'missed').length;
     const upc = bSess.filter(s => s.status === 'scheduled').length;
     const targetCls = b.fee_type === 'cycle_12' ? (Number(b.classes_per_cycle) || 12) : Math.max(held + upc + off + missed + postp, 0);
+    const isMonthOff = (off > 0 && held === 0 && upc === 0 && paidAmt === 0);
+    const effExpected = isMonthOff ? 0 : targetAmt;
+    const effDue = isMonthOff ? 0 : dueAmt;
 
     const singleFee = bFees.length === 1 ? bFees[0] : null;
     const singleOpenFee = singleFee && rem(singleFee) > 0 ? singleFee : null;
     const singlePaidFee = singleFee && rem(singleFee) <= 0 ? singleFee : null;
-    return { b, expected: targetAmt, paidAmt, dueAmt, billedCount: bFees.length, held, off, postp, missed, upc, targetCls, singleFee, singleOpenFee, singlePaidFee };
+    return { b, expected: effExpected, paidAmt, dueAmt: effDue, billedCount: bFees.length, isMonthOff, held, off, postp, missed, upc, targetCls, singleFee, singleOpenFee, singlePaidFee };
   });
 
   const totalExpectedMonth = batchSummaries.reduce((a, x) => a + x.expected, 0);
@@ -2355,7 +2383,7 @@ async function feesView() {
   const totalPostpMonth = batchSummaries.reduce((a, x) => a + x.postp, 0);
   const totalMissedMonth = batchSummaries.reduce((a, x) => a + x.missed, 0);
   const totalUpcMonth = batchSummaries.reduce((a, x) => a + x.upc, 0);
-  const unbilledBatches = batchSummaries.filter(x => x.billedCount === 0).length;
+  const unbilledBatches = batchSummaries.filter(x => x.billedCount === 0 && !x.isMonthOff).length;
 
   const open = fs.filter(f => f.status !== 'paid');
   const paid = fs.filter(f => f.status === 'paid');
@@ -2459,9 +2487,11 @@ async function feesView() {
         const isPaid = x.billedCount > 0 && x.dueAmt <= 0;
         const isPartial = x.billedCount > 0 && x.paidAmt > 0 && x.dueAmt > 0;
         const cardCls = x.billedCount === 0 ? 'is-unbilled' : (isPaid ? 'is-paid' : (isPartial ? 'is-partial' : 'is-due'));
-        const stTag = x.billedCount === 0
-          ? tag('Not Billed', 'warn')
-          : (isPaid ? tag('Paid ✓', 'public') : (isPartial ? tag('Partial', 'warn') : tag('Unpaid', 'bad')));
+        const stTag = x.isMonthOff
+          ? tag('⏸️ Month Off', 'warn')
+          : (x.billedCount === 0
+            ? tag('Not Billed', 'warn')
+            : (isPaid ? tag('Paid ✓', 'public') : (isPartial ? tag('Partial', 'warn') : tag('Unpaid', 'bad'))));
         const feePct = x.expected > 0 ? Math.min(100, Math.round((x.paidAmt / x.expected) * 100)) : 0;
         return `<div class="sum-card ${cardCls}">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
