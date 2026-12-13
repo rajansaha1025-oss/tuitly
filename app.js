@@ -24,7 +24,7 @@ if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: durableAuthStorage, persistSession: true, autoRefreshToken: true } });
 const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
 
-let me, prof, tp, sp, mode, appFlags = { ...DEFAULT_FLAGS }, freeBatchLimit = 999, view = { n: 'home' }, tab = 'members', bFilter = 'active', batchQ = '', schedFilter = 'all', feeFilter = 'all', feeLedgerTab = 'open', feeLedgerBatch = 'all', feeLedgerQ = '', feeLedgerCache = null, subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', chatInboxFilter = 'all', chatInboxQ = '', chatInboxCache = null, typingTimerMap = {}, lastTypingSent = 0, replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '', nbLinkedStudents = [];
+let me, prof, tp, sp, mode, appFlags = { ...DEFAULT_FLAGS }, freeBatchLimit = 999, view = { n: 'home' }, tab = 'members', bFilter = 'active', batchQ = '', schedFilter = 'all', feeFilter = 'all', feeLedgerTab = 'open', feeLedgerBatch = 'all', feeLedgerQ = '', feeLedgerCache = null, feeMonth = today().slice(0, 7), feeScope = 'month', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', chatInboxFilter = 'all', chatInboxQ = '', chatInboxCache = null, typingTimerMap = {}, lastTypingSent = 0, replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '', nbLinkedStudents = [];
 
 /* ---------- auth & roles ---------- */
 let nativeOAuthWired = false;
@@ -860,7 +860,7 @@ async function membersTab(b) {
     </div>`;
   }
   const ms = await q(sb.from('batch_members').select('*').eq('batch_id', b.id).eq('status', 'active').order('joined_at'));
-  return `<div class="grid2" style="margin-bottom:12px">
+  const addCardsHtml = `<div class="grid2" style="margin-top:10px;margin-bottom:12px">
     <div class="card" style="margin:0;background:var(--g-soft);border-color:var(--line)">
       <label style="color:var(--g)">1. Add Registered Tuitly Student (Direct)</label>
       <div class="row"><input id="stuSearch" placeholder="Search by name or email..." style="margin:0" onkeydown="if(event.key==='Enter')searchRegStudents('${b.id}',${+b.default_fee || 0})"><button class="btn sm" style="flex:0 0 auto" onclick="searchRegStudents('${b.id}',${+b.default_fee || 0})">Search</button></div>
@@ -871,7 +871,11 @@ async function membersTab(b) {
       <div class="row"><input id="mn" placeholder="Student name"><input id="mp" placeholder="Phone (optional)" inputmode="tel"></div>
       <div class="row"><input id="mf" type="number" inputmode="numeric" placeholder="Fee (blank = ${taka(b.default_fee)})" style="margin:0"><button class="btn sm" style="flex:0 0 auto" onclick="addMember('${b.id}')">+ Add Offline</button></div>
     </div>
-  </div>
+  </div>`;
+  const collapseAdd = b.type === 'single' && ms.length >= 1;
+  return `${collapseAdd
+    ? `<details class="card" style="margin-bottom:12px;padding:12px 14px"><summary style="cursor:pointer;font-weight:700;color:var(--g);font-size:13.5px">+ Add Another Student (Optional)</summary>${addCardsHtml}</details>`
+    : addCardsHtml}
   ${b.type === 'single' && ms.length >= 2 ? `<div class="banner" style="margin:8px 0 12px">
     <div><b>Now ${ms.length} students in this Single Tuition!</b><div class="muted">Convert it to a Group Batch to rename it, set seats, or open public join requests — all past records stay safe.</div></div>
     <button class="btn sm" onclick="convertToBatchModal('${b.id}')">👥 Convert to Batch</button>
@@ -931,16 +935,25 @@ async function searchRegStudents(bid, defFee) {
   const box = document.getElementById('stuSearchRes');
   if (!qStr || qStr.length < 2) return toast('Type at least 2 letters of name or email', 'bad');
   box.innerHTML = '<div class="muted">Searching...</div>';
-  const { data, error } = await sb.rpc('search_registered_students', { p_q: qStr });
+  const [{ data, error }, curRes] = await Promise.all([
+    sb.rpc('search_registered_students', { p_q: qStr }),
+    sb.from('batch_members').select('student_id').eq('batch_id', bid).eq('status', 'active').not('student_id', 'is', null)
+  ]);
   if (error) { box.innerHTML = ''; return toast('Run Tuitly_V6_Patch.sql in Supabase first', 'bad'); }
   if (!data || !data.length) { box.innerHTML = '<div class="muted">No registered Tuitly user found. Add them as Offline Student instead.</div>'; return; }
-  box.innerHTML = data.map(u => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:5px">
-    <div style="min-width:0"><b style="font-size:13px">${esc(u.name || 'User')}</b><div class="muted" style="font-size:11px">${esc(u.email_hint)} ${u.area ? '· ' + esc(u.area) : ''}</div></div>
-    <div style="display:flex;gap:5px;flex:0 0 auto">
-      <button class="btn sm" onclick="addLinkedStudent('${bid}','${u.id}',${jsq(u.name || 'Student')},${defFee})">+ Add</button>
-      <button class="btn sm ghost" onclick="sendChatInvite('${bid}','${u.id}',${jsq(u.name || 'Student')},'')">📩 Invite</button>
-    </div>
-  </div>`).join('');
+  const existingIds = new Set((curRes?.data || []).map(r => r.student_id));
+  box.innerHTML = data.map(u => {
+    const already = existingIds.has(u.id);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:5px">
+      <div style="min-width:0"><b style="font-size:13px">${esc(u.name || 'User')}</b><div class="muted" style="font-size:11px">${esc(u.email_hint)} ${u.area ? '· ' + esc(u.area) : ''}</div></div>
+      <div style="display:flex;gap:5px;flex:0 0 auto">
+        ${already
+          ? `<span class="tag public">✓ Already Added</span>`
+          : `<button class="btn sm" onclick="addLinkedStudent('${bid}','${u.id}',${jsq(u.name || 'Student')},${defFee})">+ Add</button>
+             <button class="btn sm ghost" onclick="sendChatInvite('${bid}','${u.id}',${jsq(u.name || 'Student')},'')">📩 Invite</button>`}
+      </div>
+    </div>`;
+  }).join('');
 }
 async function addLinkedStudent(bid, sid, sname, defFee) {
   const r = await ask('Add ' + sname + ' to Batch', [{ name: 'f', type: 'number', label: 'Agreed Fee (৳)', value: defFee }], 'Add Student');
@@ -1264,6 +1277,11 @@ async function classesTab(b) {
       : '<span class="muted">— no class</span>'}</div></div>`).join('')}
   </div>
 
+  ${canAct && sc.length > 0 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+    <button type="button" class="btn sm ghost" onclick="backfillPastClassesModal('${b.id}')">⏪ Fill Earlier Classes</button>
+    <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">+ Specific Date Class</button>
+    ${flagOn('attendance_register') && b.member_mode !== 'count_only' ? `<button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
+  </div>` : ''}
   ${canAct ? `<details ${sc.length === 0 ? 'open' : ''} class="card" style="background:var(--bg);${sc.length === 0 ? 'border:1.5px solid var(--g)' : ''}"><summary style="cursor:pointer;font-weight:700;color:var(--g)">＋ Add / Change Weekly Routine</summary>
     <div class="loc-head" style="margin-top:10px">
       <label style="margin:0">Pick days, then set each day's own time</label>
@@ -1392,6 +1410,60 @@ async function deleteRoutine(scId) {
   if (error) await q(sb.from('schedules').update({ is_active: false }).eq('id', scId)); // fallback if V17 patch not run yet
   ensuredBatches.clear();
   toast('Routine slot removed', 'ok'); draw();
+}
+
+async function backfillPastClassesModal(bid) {
+  const curMonthStart = today().slice(0, 7) + '-01';
+  const yest = addDays(-1);
+  const defaultFrom = curMonthStart <= yest ? curMonthStart : yest;
+  const r = await ask('Fill Earlier Classes from Routine', [
+    { name: 'from', type: 'date', label: 'From Date', value: defaultFrom },
+    { name: 'to', type: 'date', label: 'To Date', value: yest },
+    { name: 'st', type: 'select', label: 'Mark Added Classes As', options: [['held', '✅ Held (Already Taken)'], ['scheduled', '📅 Upcoming (Mark Manually)']] }
+  ], 'Fill Classes');
+  if (!r || !r.from || !r.to) return;
+  if (r.from > r.to) return toast('From Date must be on or before To Date', 'bad');
+
+  const [scs, existing] = await Promise.all([
+    q(sb.from('schedules').select('*').eq('batch_id', bid).eq('is_active', true)),
+    q(sb.from('class_sessions').select('schedule_id,session_date,start_time').eq('batch_id', bid).gte('session_date', r.from).lte('session_date', r.to))
+  ]);
+  if (!scs.length) return toast('Add a weekly routine first so Tuitly knows which days to fill!', 'bad');
+
+  const existKey = new Set(existing.map(e => `${e.schedule_id || ''}|${e.session_date}`));
+  const existDateTime = new Set(existing.map(e => `${e.session_date}|${String(e.start_time || '').slice(0, 5)}`));
+  const rows = [];
+  let cur = r.from;
+  let guard = 0;
+  while (cur <= r.to && guard++ < 95) {
+    const dow = dowOf(cur);
+    for (const s of scs) {
+      if (Array.isArray(s.days_of_week) && s.days_of_week.includes(dow)) {
+        const k1 = `${s.id}|${cur}`;
+        const k2 = `${cur}|${String(s.start_time || '').slice(0, 5)}`;
+        if (!existKey.has(k1) && !existDateTime.has(k2)) {
+          existKey.add(k1);
+          existDateTime.add(k2);
+          rows.push({
+            schedule_id: s.id,
+            batch_id: bid,
+            teacher_id: me.id,
+            subject_id: s.subject_id || null,
+            session_date: cur,
+            start_time: s.start_time,
+            end_time: s.end_time || null,
+            place: s.place || null,
+            status: r.st === 'held' ? 'held' : 'scheduled'
+          });
+        }
+      }
+    }
+    cur = addDaysIso(cur, 1);
+  }
+  if (!rows.length) return toast('No missing routine classes found in that date range', 'ok');
+  await q(sb.from('class_sessions').insert(rows));
+  toast(`✅ ${rows.length} past class${rows.length === 1 ? '' : 'es'} added (${fmtDate(r.from)} → ${fmtDate(r.to)})!`, 'ok');
+  draw();
 }
 
 async function addSingleClassModal(bid) {
@@ -1695,33 +1767,220 @@ function setBatchQ(v) {
   setTimeout(() => { const inp = document.getElementById('batchSearchInp'); if (inp) { inp.focus(); inp.setSelectionRange(v.length, v.length); } }, 0);
 }
 
+function feeMonthStatus(ym) {
+  const curYm = today().slice(0, 7);
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  if (ym < curYm) return { text: getLang() === 'bn' ? '✓ মাস শেষ' : '✓ Month Ended', cls: 'public' };
+  if (ym > curYm) return { text: getLang() === 'bn' ? 'আগামী মাস' : 'Upcoming Month', cls: 'warn' };
+  const curDay = Number(today().slice(8, 10));
+  const left = Math.max(0, lastDay - curDay);
+  return {
+    text: getLang() === 'bn'
+      ? `দিন ${curDay}/${lastDay} · ${left} দিন বাকি`
+      : `Day ${curDay}/${lastDay} · ${left}d left`,
+    cls: 'nearby'
+  };
+}
+
+function shiftFeeMonth(delta) {
+  feeMonth = shiftMonth(feeMonth, delta);
+  feeScope = 'month';
+  draw();
+}
+function setFeeMonthToday() {
+  feeMonth = today().slice(0, 7);
+  feeScope = 'month';
+  draw();
+}
+function setFeeScope(sc) {
+  feeScope = sc;
+  draw();
+}
+async function generateAllMonthFees(ym) {
+  const bs = await q(sb.from('batches').select('id,name,type,member_mode,default_fee,member_count').eq('teacher_id', me.id).eq('status', 'active'));
+  if (!bs.length) return toast('No active tuitions or batches found', 'bad');
+  let created = 0;
+  for (const b of bs) {
+    try {
+      const n = await sb.rpc('generate_fees', { p_batch: b.id, p_period: ym });
+      if (!n.error && Number(n.data) > 0) created += Number(n.data);
+      else if (!n.error && Number(n.data) === 0 && b.type === 'single' && b.member_mode !== 'count_only') {
+        // Fallback if a single tuition has no active member row yet
+        const { data: ex } = await sb.from('fees').select('id').eq('batch_id', b.id).eq('billing_period', ym).limit(1);
+        if (!ex || !ex.length) {
+          const { error: insErr } = await sb.from('fees').insert({
+            teacher_id: me.id, batch_id: b.id, billing_period: ym,
+            amount_due: Number(b.default_fee) || 0, due_date: addDays(7)
+          });
+          if (!insErr) created += 1;
+        }
+      }
+    } catch (_) {}
+  }
+  toast(created ? `✅ ${created} fee bill(s) generated for ${monthLabel(ym)}!` : `All bills for ${monthLabel(ym)} already exist`, 'ok');
+  draw();
+}
+
 async function feesView() {
-  const [fs, exps] = await Promise.all([
-    q(sb.from('fees').select('*,batches(name),batch_members(display_name,phone)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(200)),
+  const { start: mStart, end: mEnd } = monthBounds(feeMonth);
+  const [fsAll, bs, bms, mSess, exps] = await Promise.all([
+    q(sb.from('fees').select('*,batches(name,type,fee_type),batch_members(display_name,phone)').eq('teacher_id', me.id).order('created_at', { ascending: false }).limit(400)),
+    q(sb.from('batches').select('*').eq('teacher_id', me.id).neq('status', 'archived').order('created_at', { ascending: false })),
+    q(sb.from('batch_members').select('id,batch_id,fee_amount,display_name,status').eq('status', 'active')),
+    q(sb.from('class_sessions').select('id,batch_id,status,session_date').eq('teacher_id', me.id).gte('session_date', mStart).lte('session_date', mEnd)),
     flagOn('expense_tracker') ? sb.from('teacher_expenses').select('*').eq('teacher_id', me.id).order('expense_date', { ascending: false }).limit(50).then(r => r.data || []) : Promise.resolve([])
   ]);
+
   const rem = f => Math.max(0, +f.amount_due - +f.discount - +f.amount_paid);
+  const fsMonth = fsAll.filter(f => String(f.billing_period || '').startsWith(feeMonth));
+  const fs = feeScope === 'month' ? fsMonth : fsAll;
+
+  // Expected monthly income across ALL active tuitions & batches
+  const batchSummaries = bs.map(b => {
+    const activeMs = bms.filter(m => m.batch_id === b.id);
+    let expected = 0;
+    if (b.member_mode === 'count_only') {
+      expected = (Number(b.default_fee) || 0) * Math.max(1, Number(b.member_count) || 1);
+    } else if (activeMs.length > 0) {
+      expected = activeMs.reduce((s, m) => s + (Number(m.fee_amount) || Number(b.default_fee) || 0), 0);
+    } else {
+      expected = Number(b.default_fee) || 0;
+    }
+    const bFees = fsMonth.filter(f => f.batch_id === b.id);
+    const billed = bFees.reduce((s, f) => s + Math.max(0, +f.amount_due - +f.discount), 0);
+    const paidAmt = bFees.reduce((s, f) => s + (+f.amount_paid || 0), 0);
+    const dueAmt = bFees.length ? bFees.reduce((s, f) => s + rem(f), 0) : expected;
+    const targetAmt = bFees.length ? billed : expected;
+
+    const bSess = mSess.filter(s => s.batch_id === b.id);
+    const held = bSess.filter(s => s.status === 'held').length;
+    const off = bSess.filter(s => s.status === 'cancelled').length;
+    const postp = bSess.filter(s => s.status === 'rescheduled').length;
+    const missed = bSess.filter(s => s.status === 'missed').length;
+    const upc = bSess.filter(s => s.status === 'scheduled').length;
+
+    const singleOpenFee = bFees.length === 1 && rem(bFees[0]) > 0 ? bFees[0] : null;
+    const singlePaidFee = bFees.length === 1 && rem(bFees[0]) <= 0 ? bFees[0] : null;
+    return { b, expected: targetAmt, paidAmt, dueAmt, billedCount: bFees.length, held, off, postp, missed, upc, singleOpenFee, singlePaidFee };
+  });
+
+  const totalExpectedMonth = batchSummaries.reduce((a, x) => a + x.expected, 0);
+  const totalHeldMonth = batchSummaries.reduce((a, x) => a + x.held, 0);
+  const totalOffMonth = batchSummaries.reduce((a, x) => a + x.off, 0);
+  const totalPostpMonth = batchSummaries.reduce((a, x) => a + x.postp, 0);
+  const totalMissedMonth = batchSummaries.reduce((a, x) => a + x.missed, 0);
+  const totalUpcMonth = batchSummaries.reduce((a, x) => a + x.upc, 0);
+  const unbilledBatches = batchSummaries.filter(x => x.billedCount === 0).length;
+
   const open = fs.filter(f => f.status !== 'paid');
   const paid = fs.filter(f => f.status === 'paid');
-  const totalCol = fs.reduce((a, f) => a + +f.amount_paid, 0);
-  const totalDue = open.reduce((a, f) => a + rem(f), 0);
+  const totalCol = fs.reduce((a, f) => a + (+f.amount_paid || 0), 0);
+  const totalDue = feeScope === 'month'
+    ? batchSummaries.reduce((a, x) => a + x.dueAmt, 0)
+    : open.reduce((a, f) => a + rem(f), 0);
   const totalExp = exps.reduce((a, e) => a + (+e.amount || 0), 0);
-  const batchOpts = [...new Map(fs.filter(f => f.batch_id && f.batches?.name).map(f => [f.batch_id, f.batches.name])).entries()];
+  const batchOpts = [...new Map(bs.map(b => [b.id, b.name])).entries()];
+  const mStat = feeMonthStatus(feeMonth);
   feeLedgerCache = { fs, openCount: open.length, paidCount: paid.length, allCount: fs.length };
 
   shell(`<div class="page-head">
-    <div><h2>${getLang() === 'bn' ? 'ফি ও আয়' : 'Fees &amp; Income'}</h2></div>
+    <div>
+      <h2>${getLang() === 'bn' ? 'ফি ও মাসিক হিসাব' : 'Fees &amp; Monthly Summary'}</h2>
+      <div class="page-sub">${esc(monthLabel(feeMonth))} · ${tag(mStat.text, mStat.cls)}</div>
+    </div>
     <div class="badges">
       ${open.length ? `<button class="btn sm ghost" onclick="copyDueSummary()">📋 Copy Due List</button>` : ''}
       ${flagOn('expense_tracker') ? `<button class="btn sm ghost" onclick="onAddExpense()">💸 + Expense</button>` : ''}
       ${flagOn('data_export') ? `<button class="btn sm ghost" onclick="onExportFeesCsv()">📥 CSV</button><button class="btn sm ghost" onclick="onExportBackup()">💾 Backup</button>` : ''}
     </div>
   </div>
-  <div class="money"><button onclick="setFeeLedgerTab('open')"><span>${getLang() === 'bn' ? 'বাকি' : 'Due'} (${open.length})</span><strong>${taka(totalDue)}</strong></button><button onclick="setFeeLedgerTab('paid')"><span>${getLang() === 'bn' ? 'আদায়' : 'Collected'}</span><strong>${taka(totalCol)}</strong></button></div>
-  ${flagOn('expense_tracker') ? `<div class="page-sub" style="margin-bottom:12px">${getLang() === 'bn' ? 'খরচ' : 'Expenses'} ${taka(totalExp)} · ${getLang() === 'bn' ? 'নিট লাভ' : 'Net'} <b>${taka(totalCol - totalExp)}</b></div>` : ''}
+
+  <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;margin-bottom:12px">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn sm ghost" onclick="shiftFeeMonth(-1)">◀</button>
+      <b style="min-width:96px;text-align:center;font-size:15px">${esc(monthLabel(feeMonth))}</b>
+      <button type="button" class="btn sm ghost" onclick="shiftFeeMonth(1)">▶</button>
+      <button type="button" class="btn sm ghost" onclick="setFeeMonthToday()">${getLang() === 'bn' ? 'এই মাস' : 'This Month'}</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn sm ${feeScope === 'month' ? '' : 'ghost'}" onclick="setFeeScope('month')">${esc(monthLabel(feeMonth))}</button>
+      <button type="button" class="btn sm ${feeScope === 'all' ? '' : 'ghost'}" onclick="setFeeScope('all')">${getLang() === 'bn' ? 'সব মাস' : 'All Months'}</button>
+      ${bs.length ? `<button type="button" class="btn sm gold" onclick="generateAllMonthFees('${feeMonth}')">⚡ ${unbilledBatches ? `Generate Bills (${unbilledBatches})` : 'Sync Month Bills'}</button>` : ''}
+    </div>
+  </div>
+
+  <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:12px">
+    <div class="card" style="margin:0;background:var(--g-soft);border-color:var(--line)">
+      <div class="muted" style="font-size:11.5px">${getLang() === 'bn' ? 'মোট পাবো (সব টিউশন+ব্যাচ)' : 'Total Expected (' + monthLabel(feeMonth) + ')'}</div>
+      <div style="font-size:20px;font-weight:800;color:var(--g);margin-top:3px">${taka(totalExpectedMonth)}</div>
+      <div class="muted" style="font-size:11px;margin-top:2px">${bs.length} active tuition/batch</div>
+    </div>
+    <div class="card" style="margin:0;cursor:pointer" onclick="setFeeLedgerTab('paid')">
+      <div class="muted" style="font-size:11.5px">${getLang() === 'bn' ? 'পেয়েছি (আদায়)' : 'Collected'}</div>
+      <div style="font-size:20px;font-weight:800;color:var(--ok);margin-top:3px">${taka(totalCol)}</div>
+      <div class="muted" style="font-size:11px;margin-top:2px">${paid.length} paid bill${paid.length === 1 ? '' : 's'}</div>
+    </div>
+    <div class="card" style="margin:0;cursor:pointer" onclick="setFeeLedgerTab('open')">
+      <div class="muted" style="font-size:11.5px">${getLang() === 'bn' ? 'বাকি আছে' : 'Remaining Due'}</div>
+      <div style="font-size:20px;font-weight:800;color:var(--bad);margin-top:3px">${taka(totalDue)}</div>
+      <div class="muted" style="font-size:11px;margin-top:2px">${unbilledBatches ? `${unbilledBatches} not billed yet` : `${open.length} unpaid`}</div>
+    </div>
+  </div>
+
+  ${flagOn('expense_tracker') ? `<div class="page-sub" style="margin-bottom:10px">${getLang() === 'bn' ? 'খরচ' : 'Expenses'} ${taka(totalExp)} · ${getLang() === 'bn' ? 'নিট লাভ' : 'Net'} <b>${taka(totalCol - totalExp)}</b></div>` : ''}
   ${renderFeeProgressBar(totalCol, totalDue)}
-  ${flagOn('income_charts') ? renderIncomeChart(fs) : ''}
+
+  ${bs.length ? `<div class="card" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <div>
+        <b style="font-size:15px">📊 ${esc(monthLabel(feeMonth))} — ${getLang() === 'bn' ? 'ক্লাস ও ফি সারাংশ' : 'Batch Class &amp; Fee Summary'}</b>
+        <div class="muted" style="font-size:12px;margin-top:2px">✅ Held: <b>${totalHeldMonth}</b> · 🚫 Off: <b>${totalOffMonth}</b> · 🔄 Postponed: <b>${totalPostpMonth}</b> · ⚠️ Missed: <b>${totalMissedMonth}</b> · 📅 Upcoming: <b>${totalUpcMonth}</b></div>
+      </div>
+    </div>
+    <div class="grid2" style="gap:10px">
+      ${batchSummaries.map(x => {
+        const stTag = x.billedCount === 0
+          ? tag('Not Billed', 'warn')
+          : (x.dueAmt <= 0 ? tag('Paid ✓', 'public') : (x.paidAmt > 0 ? tag('Partial', 'warn') : tag('Unpaid', 'bad')));
+        return `<div style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+            <div style="min-width:0;cursor:pointer" onclick="go('batch',{id:'${x.b.id}',tab:'fees'})">
+              <b style="font-size:14px;color:var(--g)">${esc(x.b.name)}</b>
+              <div class="muted" style="font-size:11px">${x.b.type === 'single' ? 'Single Tuition' : 'Group Batch'} · ${x.b.fee_type === 'cycle_12' ? (x.b.classes_per_cycle || 12) + '-Class Cycle' : 'Monthly'}</div>
+            </div>
+            <div style="text-align:right;flex:0 0 auto">
+              <b style="font-size:14px">${taka(x.expected)}</b>
+              <div>${stTag}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:11.5px" class="muted">
+            <span>✅ Held: <b style="color:var(--ok)">${x.held}</b></span>
+            <span>🚫 Off: <b style="color:var(--bad)">${x.off}</b></span>
+            ${x.postp ? `<span>🔄 Postponed: <b>${x.postp}</b></span>` : ''}
+            ${x.missed ? `<span>⚠️ Missed: <b>${x.missed}</b></span>` : ''}
+            <span>📅 Upc: <b>${x.upc}</b></span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--line);font-size:12px">
+            <span>Paid: <b style="color:var(--ok)">${taka(x.paidAmt)}</b> · Due: <b style="color:${x.dueAmt > 0 ? 'var(--bad)' : 'var(--ok)'}">${taka(x.dueAmt)}</b></span>
+            <div style="display:flex;gap:5px">
+              ${x.billedCount === 0
+                ? `<button type="button" class="btn sm" onclick="genFees('${x.b.id}','${feeMonth}')">⚡ Create Bill</button>`
+                : (x.singleOpenFee
+                  ? `<button type="button" class="btn sm" onclick="receive('${x.singleOpenFee.id}',${x.dueAmt})">💳 Receive</button>`
+                  : (x.singlePaidFee && flagOn('fee_receipt')
+                    ? `<button type="button" class="btn sm ghost" onclick="onOpenReceipt('${x.singlePaidFee.id}')">🧾 Receipt</button>`
+                    : `<button type="button" class="btn sm ghost" onclick="go('batch',{id:'${x.b.id}',tab:'fees'})">Manage →</button>`))}
+            </div>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>` : ''}
+
+  ${flagOn('income_charts') ? renderIncomeChart(fsAll) : ''}
   ${flagOn('expense_tracker') && exps.length ? `<h3>💸 Recent Expenses</h3><div class="grid2" style="margin-bottom:14px">${exps.slice(0, 6).map(x => `<div class="card" style="margin:0;display:flex;justify-content:space-between;align-items:center"><div><b>${esc(x.category)}</b> · <span class="muted">${fmtDate(x.expense_date)}</span>${x.note ? `<div class="muted" style="font-size:12px">${esc(x.note)}</div>` : ''}</div><div style="display:flex;align-items:center;gap:8px"><b style="color:var(--bad)">− ${taka(x.amount)}</b><button class="link" style="color:var(--bad)" onclick="onDeleteExpense('${x.id}')">✕</button></div></div>`).join('')}</div>` : ''}
+
   <div class="fee-filter-bar">
     <div class="tabs" style="margin:0" id="feeLedgerTabs">
       <button type="button" class="${feeLedgerTab === 'open' ? 'on' : ''}" onclick="setFeeLedgerTab('open')">Unpaid (${open.length})</button>
@@ -1742,10 +2001,7 @@ function refreshFeeLedgerDom() {
   if (!feeLedgerCache) return;
   const el = document.getElementById('feeLedgerList');
   if (el) el.innerHTML = renderFeeLedgerList({ fs: feeLedgerCache.fs, prof, tab: feeLedgerTab, batchId: feeLedgerBatch, qStr: feeLedgerQ, receiptEnabled: flagOn('fee_receipt') });
-  document.querySelectorAll('#feeLedgerTabs button').forEach((b, idx) => {
-    const keys = ['open', 'paid', 'all'];
-    b.classList.toggle('on', keys[idx] === feeLedgerTab);
-  });
+  document.querySelectorAll('#feeLedgerTabs button').forEach((b, i) => b.classList.toggle('on', ['open', 'paid', 'all'][i] === feeLedgerTab));
 }
 function setFeeLedgerTab(t) { feeLedgerTab = t; refreshFeeLedgerDom(); }
 function setFeeLedgerBatch(bid) { feeLedgerBatch = bid; refreshFeeLedgerDom(); }
@@ -2255,6 +2511,18 @@ async function openChatPhoto(path, caption) {
 }
 function onToggleBiometric() { toggleBiometricPref(); nativeHaptic('medium', flagOn('native_haptics')); draw(); }
 function floatThisChat(roomId, title) {
+  if (window.TuitlyOverlay && typeof window.TuitlyOverlay.openChatHead === 'function') {
+    try {
+      if (!window.TuitlyOverlay.canDrawOverlays()) {
+        toast('Allow "Display over other apps" for Tuitly, then tap Float again!', 'ok');
+        window.TuitlyOverlay.requestOverlayPermission();
+        return;
+      }
+      window.TuitlyOverlay.openChatHead(String(roomId || ''), String(title || 'Tuitly Chat'));
+      toast('💬 Floating Chat Head active over all apps!', 'ok');
+      return;
+    } catch (_) {}
+  }
   pushChatHead({ roomId, title: title || 'Chat', preview: '', sb, q, me, onOpenFull: rid => go('chat', { room: rid }) });
   go('home');
   toast('Chat minimized to floating bubble!', 'ok');
@@ -2955,7 +3223,7 @@ async function setFeatured(id, v) {
   toast(v ? 'Teacher featured!' : 'Removed from featured', 'ok'); draw();
 }
 
-Object.assign(window, { saveApkUpdate, schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric, openBatchSchedule, pickRoutinePreset, renderNbDayTimes });
+Object.assign(window, { backfillPastClassesModal, shiftFeeMonth, setFeeMonthToday, setFeeScope, generateAllMonthFees, saveApkUpdate, schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric, openBatchSchedule, pickRoutinePreset, renderNbDayTimes });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_IN' || ev === 'TOKEN_REFRESHED' || ev === 'SIGNED_OUT') syncNativeAuth(ev === 'SIGNED_OUT' ? null : s);
