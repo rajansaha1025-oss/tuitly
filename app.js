@@ -24,7 +24,7 @@ if (!SUPABASE_URL || SUPABASE_URL.includes('PASTE')) {
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: durableAuthStorage, persistSession: true, autoRefreshToken: true } });
 const q = async p => { const { data, error } = await p; if (error) { toast(error.message, 'bad'); throw error; } return data; };
 
-let me, prof, tp, sp, mode, appFlags = { ...DEFAULT_FLAGS }, freeBatchLimit = 999, view = { n: 'home' }, tab = 'members', bFilter = 'active', batchQ = '', schedFilter = 'all', feeFilter = 'all', feeLedgerTab = 'open', feeLedgerBatch = 'all', feeLedgerQ = '', feeLedgerCache = null, feeMonth = today().slice(0, 7), feeScope = 'month', stuClassMonth = today().slice(0, 7), schedSummaryMonth = today().slice(0, 7), feeSumFilter = 'all', lastFeeReport = '', lastSchedSumReport = '', subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', chatInboxFilter = 'all', chatInboxQ = '', chatInboxCache = null, typingTimerMap = {}, lastTypingSent = 0, replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '', nbLinkedStudents = [];
+let me, prof, tp, sp, mode, appFlags = { ...DEFAULT_FLAGS }, freeBatchLimit = 999, view = { n: 'home' }, tab = 'members', bFilter = 'active', batchQ = '', schedFilter = 'all', feeFilter = 'all', feeLedgerTab = 'open', feeLedgerBatch = 'all', feeLedgerQ = '', feeLedgerCache = null, feeMonth = today().slice(0, 7), feeScope = 'month', stuClassMonth = today().slice(0, 7), schedSummaryMonth = today().slice(0, 7), feeSumFilter = 'all', lastFeeReport = '', lastSchedSumReport = '', isChatPopup = false, subLvl = 'all', exDiv = '', exDist = '', exArea = '', exLvl = 'all', exQ = '', ch = null, allSubs = [], unreadCount = 0, nbSelectedSubs = [], nbSubQ = '', nbSubLvl = 'all', chatTab = 'all', chatQ = '', chatInboxFilter = 'all', chatInboxQ = '', chatInboxCache = null, typingTimerMap = {}, lastTypingSent = 0, replyTarget = null, roomCacheMsgs = [], tpSelectedSubs = [], tpSubQ = '', exTab = 'teachers', exStuCls = '', exStuGrp = '', nbLinkedStudents = [];
 
 /* ---------- auth & roles ---------- */
 let nativeOAuthWired = false;
@@ -112,10 +112,12 @@ async function boot() {
   const urlTid = spParams.get('teacher');
   const openType = spParams.get('open');
   const openId = spParams.get('id');
+  isChatPopup = (spParams.get('popup') === '1') || (openType === 'chat' && !!openId && !window.Capacitor && /Android/i.test(navigator.userAgent) && window.innerHeight < 760);
+  if (isChatPopup) document.body.classList.add('chat-popup-mode');
   if (urlTid) {
     go('teacherProfile', { id: urlTid });
   } else if (openType === 'chat' && openId) {
-    try { history.replaceState({}, '', location.pathname); } catch (_) {}
+    if (!isChatPopup) { try { history.replaceState({}, '', location.pathname); } catch (_) {} }
     go('chat', { room: openId });
   } else if (openType === 'batch' && openId) {
     try { history.replaceState({}, '', location.pathname); } catch (_) {}
@@ -403,6 +405,10 @@ const navItems = () => [
 ];
 
 function shell(html) {
+  if (isChatPopup) {
+    $app.innerHTML = `<div class="chat-popup-shell"><main class="view-in">${html}</main></div>`;
+    return;
+  }
   const act = navItems().some(i => i[0] === view.n) ? view.n : 'home';
   const nav = navItems().map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${esc(t(l))}</span></button>`).join('');
   const mobNav = navItems().slice(0, 5).map(([k, l, i]) => `<button class="nav ${k === act ? 'on' : ''}" onclick="go('${k}')">${svg(i)}<span>${esc(t(l).split(' ')[0])}</span></button>`).join('');
@@ -1281,13 +1287,13 @@ async function classesTab(b) {
   ${canAct && sc.length > 0 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
     <button type="button" class="btn sm ghost" onclick="backfillPastClassesModal('${b.id}')">⏪ Fill Earlier Classes</button>
     <button type="button" class="btn sm ghost" onclick="pauseBatchMonthModal('${b.id}')">⏸️ Pause / Month Off</button>
-    <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">+ Specific Date Class</button>
+    <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">➕ Extra Class</button>
     ${flagOn('attendance_register') && b.member_mode !== 'count_only' ? `<button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
   </div>` : ''}
   ${canAct ? `<details ${sc.length === 0 ? 'open' : ''} class="card" style="background:var(--bg);${sc.length === 0 ? 'border:1.5px solid var(--g)' : ''}"><summary style="cursor:pointer;font-weight:700;color:var(--g)">＋ Add / Change Weekly Routine</summary>
     <div class="loc-head" style="margin-top:10px">
       <label style="margin:0">Pick days, then set each day's own time</label>
-      <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">+ Add Specific Date Class</button>${flagOn('attendance_register') && b.member_mode !== 'count_only' ? ` <button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
+      <button type="button" class="btn sm ghost" onclick="addSingleClassModal('${b.id}')">➕ Extra Class</button>${flagOn('attendance_register') && b.member_mode !== 'count_only' ? ` <button type="button" class="btn sm ghost" onclick="onOpenAttRegister('${b.id}')">🧾 Monthly Register</button>` : ''}
     </div>
     <div class="fee-presets" style="margin:8px 0 6px">
       <button type="button" class="qr-chip" onclick="pickRoutinePreset('smw','dw')">Sat · Mon · Wed</button>
@@ -1469,23 +1475,55 @@ async function backfillPastClassesModal(bid) {
 }
 
 async function addSingleClassModal(bid) {
-  const r = await ask('Add Specific Date & Time Class', [
+  const r = await ask('➕ Add Extra Class (Outside Routine)', [
+    { type: 'note', label: 'Record an extra or makeup class on any day. It counts automatically in Teacher & Student Class Summaries.' },
     { name: 'dt', type: 'date', label: 'Class Date', value: today() },
+    { name: 'stStatus', type: 'select', label: 'Class Status', options: [['held', '✅ Already Taught (Count as Held)'], ['scheduled', '📅 Upcoming Extra Class']] },
     { name: 'st', type: 'time', label: 'Start Time', value: '17:00' },
     { name: 'en', type: 'time', label: 'End Time (optional)', value: '18:30' },
     { name: 'sj', type: 'select', label: 'Subject (optional)', options: [['', 'General'], ...allSubs.filter(s => s.is_active).map(s => [s.id, `[${s.level.toUpperCase()}] ${s.name_en}`])] },
-    { name: 'pl', label: 'Place / Note (optional)', placeholder: 'Room / Online' }
-  ], 'Add Class');
+    { name: 'pl', label: 'Note / Place (optional)', placeholder: 'e.g., Exam prep / Makeup class' }
+  ], 'Save Extra Class');
   if (!r || !r.dt || !r.st) return;
-  if (flagOn('clash_detector')) {
-    if (!await checkDateClash(sb, me.id, bid, r.dt, r.st, r.et || null)) return;
+  if (r.stStatus === 'scheduled' && flagOn('clash_detector')) {
+    if (!await checkDateClash(sb, me.id, bid, r.dt, r.st, r.en || null)) return;
   }
   await q(sb.from('class_sessions').insert({
     batch_id: bid, teacher_id: me.id, subject_id: r.sj || null,
     session_date: r.dt, start_time: r.st, end_time: r.en || null,
-    place: r.pl || null, status: 'scheduled', is_makeup: true
+    place: r.pl || null, status: r.stStatus || 'held', is_makeup: true
   }));
-  toast('Class added for ' + fmtDate(r.dt) + '!', 'ok'); draw();
+  toast(`✅ Extra class saved (${r.stStatus === 'scheduled' ? 'Upcoming' : 'Held'}) for ${fmtDate(r.dt)}!`, 'ok'); draw();
+}
+
+async function quickExtraClassModal() {
+  const bs = await q(sb.from('batches').select('id,name').eq('teacher_id', me.id).neq('status', 'archived').order('name'));
+  if (!bs.length) return toast('Create a tuition or batch first', 'bad');
+  const r = await ask('➕ Record Extra Class', [
+    { type: 'note', label: 'Taught outside your normal routine? Pick the tuition & date — it counts immediately in Class Summary.' },
+    { name: 'bid', type: 'select', label: 'Tuition / Batch', options: bs.map(b => [b.id, b.name]) },
+    { name: 'dt', type: 'date', label: 'Class Date', value: today() },
+    { name: 'stStatus', type: 'select', label: 'Class Status', options: [['held', '✅ Already Taught (Held)'], ['scheduled', '📅 Upcoming Extra Class']] },
+    { name: 'st', type: 'time', label: 'Start Time', value: '17:00' },
+    { name: 'en', type: 'time', label: 'End Time (optional)', value: '18:30' },
+    { name: 'pl', label: 'Note (optional)', placeholder: 'e.g., Extra class before exam' }
+  ], 'Save Extra Class');
+  if (!r || !r.bid || !r.dt || !r.st) return;
+  await q(sb.from('class_sessions').insert({
+    batch_id: r.bid, teacher_id: me.id,
+    session_date: r.dt, start_time: r.st, end_time: r.en || null,
+    place: r.pl || null, status: r.stStatus || 'held', is_makeup: true
+  }));
+  toast(`✅ Extra class recorded (${r.stStatus === 'scheduled' ? 'Upcoming' : 'Held'})!`, 'ok');
+  draw();
+}
+
+function dismissQuickGuide(key) {
+  try { localStorage.setItem('tuitly_guide_' + key, '1'); } catch (_) {}
+  document.getElementById('guide_' + key)?.remove();
+}
+function isGuideDismissed(key) {
+  try { return localStorage.getItem('tuitly_guide_' + key) === '1'; } catch (_) { return false; }
 }
 async function markHeld(id) { await q(sb.from('class_sessions').update({ status: 'held' }).eq('id', id)); toast('Marked Held', 'ok'); draw(); }
 async function schedRpc(name, args, okMsg) {
@@ -1752,6 +1790,7 @@ async function addCustomFeeModal() {
     mOpts.push([ym, `${monthLabel(ym)} (${ym})${d === 0 ? ' — This Month' : d === -1 ? ' — Last Month' : ''}`]);
   }
   const r = await ask('➕ Past Due / Custom / Advance Fee', [
+    { type: 'note', label: 'Record a past month due, a different monthly amount (e.g. ৳3,000), or 2–3 months paid together.' },
     { name: 'bid', type: 'select', label: 'Tuition / Batch', options: bs.map(b => [b.id, `${b.name} (Default ৳${b.default_fee || 0})`]) },
     { name: 'ym', type: 'select', label: 'Which Month is this fee for?', options: mOpts, value: feeMonth },
     { name: 'customPer', label: 'Multi-Month Label (optional — leave blank for single month)', placeholder: 'e.g. 2026-11 + 2026-12' },
@@ -2048,6 +2087,17 @@ async function studentHome() {
       }).join('')}</div>
     </div>` : ''}
 
+    ${!isGuideDismissed('s_home') ? `<div id="guide_s_home" class="card" style="margin-bottom:12px;background:var(--g-soft);border-color:var(--line);padding:10px 13px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <b style="font-size:13px;color:var(--g)">💡 ${getLang() === 'bn' ? 'সহজ গাইড (স্টুডেন্টদের জন্য)' : 'Quick Student Guide'}</b>
+        <button type="button" class="link" style="font-size:12px;padding:0" onclick="dismissQuickGuide('s_home')">✕ Hide</button>
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.5">
+        • <b>🎟️ Invite Code</b>: টিচারের দেওয়া ৮ অক্ষরের কোড দিয়ে সহজেই ব্যাচে জয়েন করো।<br>
+        • <b>📊 My Class Summary</b>: মাসে কয়দিন ক্লাস হলো বা অফ ছিল সব এখানে অটো দেখাবে।<br>
+        • <b>💬 Batch Chat</b>: নোটস, PDF, ছবি ও ক্লাসের সব আপডেট ব্যাচ চ্যাটে পাবে।
+      </div>
+    </div>` : ''}
     <div class="card" style="margin-bottom:14px"><label style="margin-top:0">🎟️ ${getLang() === 'bn' ? 'টিচারের দেওয়া ইনভাইট কোড আছে?' : 'Have an Invite Code from your teacher?'}</label>
       <div class="row"><input id="ic" placeholder="Enter 8-char code" style="margin:0"><button class="btn" style="flex:0 0 115px" onclick="joinCode()">Join Batch</button></div>
     </div>
@@ -2203,8 +2253,9 @@ async function scheduleView() {
   shell(`<div class="page-head">
     <div><h2>${getLang() === 'bn' ? 'ক্লাস শিডিউল' : 'Schedule'}</h2></div>
     <div class="badges">
-      ${mine.length ? `<button class="btn sm ghost" onclick="backfillAllBatchesModal()">⏪ Fill Past Classes</button>` : ''}
-      ${flagOn('holiday_calendar') ? `<button class="btn sm ghost" onclick="onOpenHoliday()">🎉 Holiday / Bulk Off</button>` : ''}
+      ${mine.length ? `<button class="btn sm" onclick="quickExtraClassModal()">➕ Extra Class</button>` : ''}
+      ${mine.length ? `<button class="btn sm ghost" onclick="backfillAllBatchesModal()">⏪ Past Classes</button>` : ''}
+      ${flagOn('holiday_calendar') ? `<button class="btn sm ghost" onclick="onOpenHoliday()">🎉 Holiday / Off</button>` : ''}
     </div>
   </div>
   ${late.length ? `<div class="banner" style="margin-bottom:14px"><div><b>⏰ ${late.length} Past Class${late.length === 1 ? '' : 'es'} Need Status Update</b><div class="muted">Mark them Held, Missed, or Postponed to keep your summary accurate.</div></div></div><div class="grid2" style="margin-bottom:16px">${late.map(card).join('')}</div>` : ''}
@@ -2235,6 +2286,17 @@ async function scheduleView() {
       <div class="pro-kpi"><div class="pro-kpi-lbl">🚫 Off / Missed</div><div class="pro-kpi-val" style="color:#FCA5A5">${totOff + totMissed}</div><div class="pro-kpi-sub">${totPostp} postponed</div></div>
     </div>
   </div>
+  ${!isGuideDismissed('t_sched') ? `<div id="guide_t_sched" class="card" style="margin-bottom:12px;background:var(--g-soft);border-color:var(--line);padding:10px 13px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <b style="font-size:13px;color:var(--g)">💡 ${getLang() === 'bn' ? 'সহজ গাইড (নতুন টিচারদের জন্য)' : 'Quick Tips'}</b>
+      <button type="button" class="link" style="font-size:12px;padding:0" onclick="dismissQuickGuide('t_sched')">✕ Hide</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.5">
+      • <b>➕ Extra Class</b>: রুটিনের বাইরে যেকোনো দিন পড়ালে এখান থেকে রেকর্ড করো।<br>
+      • <b>⏸️ Pause</b>: কোনো স্টুডেন্ট এই মাস না পড়লে Pause দাও (ক্লাস ও বিল অটো অফ হবে)।<br>
+      • <b>⏪ Past Classes</b>: অ্যাপ শুরুর আগের ক্লাসগুলো এক ক্লিকে যোগ করো।
+    </div>
+  </div>` : ''}
   <div class="grid2" style="gap:10px;margin-bottom:16px">
     ${schedSumRows.map(x => `<div class="sum-card ${x.held > 0 ? 'is-paid' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -2416,7 +2478,7 @@ async function feesView() {
       <h2>${getLang() === 'bn' ? 'ফি ও মাসিক হিসাব' : 'Fees &amp; Monthly Summary'}</h2>
     </div>
     <div class="badges">
-      <button class="btn sm" onclick="addCustomFeeModal()">➕ Custom / Past Fee</button>
+      <button class="btn sm" onclick="addCustomFeeModal()">➕ Past / Custom Fee</button>
       <button class="btn sm ghost" onclick="copyMonthlySummaryReport('fee')">📋 Copy Report</button>
     </div>
   </div>
@@ -2908,7 +2970,7 @@ async function chatView() {
     ? `<div class="chat-grp-av" style="width:40px;height:40px;font-size:18px" aria-hidden="true">👥</div>`
     : avatarHtml(otherProf?.photo_url, title, 40);
 
-  shell(`<button class="back" onclick="replyTarget=null;chatTab='all';chatQ='';go('chat')">← All Chats</button>
+  shell(`${isChatPopup ? '' : `<button class="back" onclick="replyTarget=null;chatTab='all';chatQ='';go('chat')">← All Chats</button>
     <div class="page-head" style="margin-bottom:8px">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
         ${av}
@@ -2922,15 +2984,15 @@ async function chatView() {
         ${isRoomAdmin ? `<button class="btn sm ${isQuiet ? 'danger' : 'ghost'}" onclick="toggleQuiet('${id}',${!isQuiet})">${isQuiet ? '🔇 Quiet ON' : '🔊 All Chat'}</button>` : ''}
         ${isRoomAdmin ? `<button class="btn sm gold" onclick="postAnnouncement('${rm.batch_id}','${rm.batches.teacher_id}')">+ Pin Notice</button>` : ''}
       </div>
-    </div>
+    </div>`}
     ${anns.length ? `<div class="banner-pin">${anns.map(a => `<div><b>[${esc(a.type.replace('_', ' ').toUpperCase())}] ${esc(a.title)}:</b> ${esc(a.body || '')}</div>`).join('')}</div>` : ''}
-    <div class="chat-tools">
+    ${isChatPopup ? '' : `<div class="chat-tools">
       <div class="chat-tabs">
         ${[['all', 'All'], ['notes', 'Notes/PDF'], ['photos', 'Photos'], ['voice', 'Voice']].map(([k, l]) => `<button type="button" class="${chatTab === k ? 'on' : ''}" onclick="setChatTab('${k}','${id}')">${l}</button>`).join('')}
       </div>
       <input id="chatSearch" value="${esc(chatQ)}" placeholder="Search messages or notes..." oninput="setChatQ(this.value,'${id}')" style="margin:0;max-width:220px;padding:6px 10px;font-size:12.5px">
-    </div>
-    <div style="position:relative">
+    </div>`}
+    <div style="position:relative;${isChatPopup ? 'flex:1;display:flex;flex-direction:column;min-height:0' : ''}">
       <div id="msgs" class="msgs"></div>
       <button type="button" id="scrollBotBtn" class="scroll-bot-btn" style="display:none" onclick="scrollMsgsBottom()" title="Jump to latest">↓</button>
     </div>
@@ -3164,14 +3226,26 @@ function renderMsgList(id) {
         content = `<div style="font-size:11.5px;font-weight:700;margin-bottom:2px">🎙️ Voice Note ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</div><audio class="msg-audio" controls data-signed-media="${esc(m.file_url)}"></audio>`;
       } else if (m.msg_type === 'image') {
         content = `<img class="msg-img" alt="${esc(m.file_name || 'Photo')}" data-signed-img="${esc(m.file_url)}" onclick="openChatPhoto(${jsq(m.file_url)},${jsq(m.file_name || 'Photo')})">`
-          + `<div style="font-size:11px;opacity:.8;margin-top:3px">${esc(m.file_name || 'Photo')} ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</div>`;
+          + `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;opacity:.85;margin-top:4px">`
+          + `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file_name || 'Photo')} ${fmtBytes(m.file_size) ? '· ' + fmtBytes(m.file_size) : ''}</span>`
+          + `<button type="button" class="link" style="font-size:11px;font-weight:700;padding:0;flex:0 0 auto" onclick="downloadChatFile(${jsq(m.file_url)},${jsq(m.file_name || 'photo.jpg')})">⬇ Save</button>`
+          + `</div>`;
       } else {
         const ext = fileExtBadge(m.file_name);
-        content = `<button type="button" class="msg-file" onclick="openFile(${jsq(m.file_url)})">
-          <span class="file-badge">${esc(ext)}</span>
-          <div style="min-width:0;flex:1"><div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file_name || 'Attachment')}</div>
-          <div style="font-size:11px;opacity:.75">${fmtBytes(m.file_size) || 'Tap to open / download'}</div></div>
-        </button>`;
+        const isPdf = /\.pdf$/i.test(m.file_name || '') || ext === 'PDF';
+        content = `<div class="msg-file" style="flex-direction:column;align-items:stretch;gap:7px;cursor:default">
+          <div style="display:flex;align-items:center;gap:9px;cursor:pointer" onclick="openFile(${jsq(m.file_url)},${jsq(m.file_name || 'Attachment')})">
+            <span class="file-badge">${esc(ext)}</span>
+            <div style="min-width:0;flex:1">
+              <div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file_name || 'Attachment')}</div>
+              <div style="font-size:11px;opacity:.75">${fmtBytes(m.file_size) || (isPdf ? 'PDF Document' : 'Attachment')}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn sm ghost" style="flex:1;padding:4px 8px;font-size:11.5px" onclick="openFile(${jsq(m.file_url)},${jsq(m.file_name || 'Attachment')})">${isPdf ? '👁️ View PDF' : '👁️ Open'}</button>
+            <button type="button" class="btn sm" style="flex:1;padding:4px 8px;font-size:11.5px" onclick="downloadChatFile(${jsq(m.file_url)},${jsq(m.file_name || 'file')})">⬇ Download</button>
+          </div>
+        </div>`;
       }
     }
 
@@ -3320,10 +3394,94 @@ async function toggleVoice(roomId) {
 function stopAndSendVoice() { if (mediaRec && mediaRec.state === 'recording') mediaRec.stop(); }
 function cancelVoice() { voiceCancel = true; if (mediaRec && mediaRec.state === 'recording') mediaRec.stop(); toast('Voice recording cancelled'); }
 
-async function openFile(path) {
+function appendDownloadParam(u, fileName) {
+  try {
+    const urlObj = new URL(u);
+    urlObj.searchParams.set('download', fileName || 'file');
+    return urlObj.toString();
+  } catch (_) {
+    return u + (u.includes('?') ? '&' : '?') + 'download=' + encodeURIComponent(fileName || 'file');
+  }
+}
+
+async function openExternalSmooth(url) {
+  try {
+    const Browser = window.Capacitor?.Plugins?.Browser;
+    if (Browser?.open) {
+      await Browser.open({ url });
+      return;
+    }
+  } catch (_) {}
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function downloadDirectUrl(url, fileName = 'file') {
+  if (!url) return toast('File link unavailable', 'bad');
+  const dlUrl = appendDownloadParam(url, fileName);
+  if (isNativeAndroid()) {
+    toast('⬇️ Downloading ' + fileName + '...', 'ok');
+    return openExternalSmooth(dlUrl);
+  }
+  try {
+    toast('⬇️ Downloading ' + fileName + '...', 'ok');
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error('fetch failed');
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+  } catch (_) {
+    openExternalSmooth(dlUrl);
+  }
+}
+
+async function downloadChatFile(path, fileName = 'file') {
+  const u = await getSigned(path);
+  if (!u) return toast('Could not download file', 'bad');
+  return downloadDirectUrl(u, fileName);
+}
+
+async function openFile(path, fileName = 'Attachment') {
   const u = await getSigned(path);
   if (!u) return toast('Could not open file', 'bad');
-  window.open(u, '_blank');
+  const isPdf = /\.pdf$/i.test(fileName || '') || /\.pdf($|\?)/i.test(path || '');
+  if (isPdf) {
+    document.getElementById('pdfPrevModal')?.remove();
+    const isMob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    const viewUrl = isMob
+      ? 'https://docs.google.com/gview?embedded=true&url=' + encodeURIComponent(u)
+      : u;
+    const wrap = document.createElement('div');
+    wrap.id = 'pdfPrevModal';
+    wrap.className = 'modal';
+    wrap.style.padding = '10px';
+    wrap.onclick = e => { if (e.target === wrap) wrap.remove(); };
+    wrap.innerHTML = `<div class="mbox" style="max-width:860px;width:98%;height:88vh;display:flex;flex-direction:column;padding:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <b style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">📄 ${esc(fileName)}</b>
+        <div style="display:flex;gap:6px;flex:0 0 auto">
+          <button type="button" class="btn sm" onclick="downloadDirectUrl(${jsq(u)},${jsq(fileName)})">⬇ Download</button>
+          <button type="button" class="btn sm ghost" onclick="openExternalSmooth(${jsq(u)})">↗️ External</button>
+          <button type="button" class="btn sm danger" onclick="document.getElementById('pdfPrevModal')?.remove()">✕</button>
+        </div>
+      </div>
+      <iframe src="${esc(viewUrl)}" style="flex:1;width:100%;border:1px solid var(--line);border-radius:10px;background:#fff" title="${esc(fileName)}"></iframe>
+    </div>`;
+    document.body.appendChild(wrap);
+    return;
+  }
+  return openExternalSmooth(u);
 }
 
 async function profileView() {
@@ -3791,7 +3949,7 @@ async function setFeatured(id, v) {
   toast(v ? 'Teacher featured!' : 'Removed from featured', 'ok'); draw();
 }
 
-Object.assign(window, { setFeeSumFilter, copyMonthlySummaryReport, shiftSchedSummaryMonth, setSchedSummaryMonthToday, backfillAllBatchesModal, shiftStuClassMonth, setStuClassMonthToday, sendFeeReminder, manageFeeModal, saveFeeEdit, editPaymentAmt, undoPayment, deleteFeeBill, addCustomFeeModal, pauseBatchMonthModal, backfillPastClassesModal, shiftFeeMonth, setFeeMonthToday, setFeeScope, generateAllMonthFees, saveApkUpdate, schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric, openBatchSchedule, pickRoutinePreset, renderNbDayTimes });
+Object.assign(window, { quickExtraClassModal, dismissQuickGuide, downloadChatFile, downloadDirectUrl, openExternalSmooth, setFeeSumFilter, copyMonthlySummaryReport, shiftSchedSummaryMonth, setSchedSummaryMonthToday, backfillAllBatchesModal, shiftStuClassMonth, setStuClassMonthToday, sendFeeReminder, manageFeeModal, saveFeeEdit, editPaymentAmt, undoPayment, deleteFeeBill, addCustomFeeModal, pauseBatchMonthModal, backfillPastClassesModal, shiftFeeMonth, setFeeMonthToday, setFeeScope, generateAllMonthFees, saveApkUpdate, schedShiftWeek, schedThisWeek, schedShiftMonth, shareSchedReport, postponeClass, cancelClass, reopenClass, go, setTab, setBFilter, chooseRole, switchMode, signOut, saveBatch, toggleBatchArchive, setCount, setCR, addMember, leaveMember, addRoutine, markHeld, markMissed, openAttendance, genFees, receive, joinCode, saveProfile, contactReq, acceptReq, declineReq, openChat, openBatchChat, requestJoin, follow, reportIt, postAnnouncement, sendMsg, pickFile, openFile, saveSettings, setUserStatus, setVerified, resolveReport, openNotifs, setSubLvl, toggleSub, addSubjectAdmin, onDivChange, onDistChange, onAreaChange, detectGPS, setExDiv, setExDist, setExArea, setExLvl, applyExSearch, useMyArea, clearExplore, toggleVoice, stopAndSendVoice, cancelVoice, toggleNbSub, filterNbSubs, setNbSubLvl, setChatTab, setChatQ, setReply, clearReply, deleteMsg, reactMsg, toggleQuiet, enableMobilePush, deleteBatchPerm, copyCode, searchRegStudents, addLinkedStudent, deleteMemberPerm, viewFollowers, toggleTpSub, filterTpSubs, uploadAvatar, studentLeaveBatch, setExTab, quickAddStudentModal, shareTeacherProfile, writeReview, removeNbStudent, searchNbStudents, pickNbStudent, renderDayTimeRows, deleteRoutine, addSingleClassModal, openLinkOfflineModal, openInviteByMsgModal, sendChatInvite, acceptChatInvite, convertToBatchModal, editBatchModal, editMemberFee, setFeeFilter, addFullBatchFeeModal, addSingleMemberFeeModal, editFeeModal, setExStuCls, setExStuGrp, retryDraw, onToggleTheme, onOpenHoliday, onOpenReceipt, createExamModal: onCreateExam, enterMarksModal: onEnterMarks, deleteExam, openProgressReport: onOpenProgressReport, onOpenGuardianLink, uploadTeacherVerifyDoc: onUploadVerifyDoc, onOpenVerifyDoc, onDecideVerify, saveFeatureFlags, onToggleLang, triggerPwaInstall, dismissPwaInstall, toggleFab, onOpenVisitingCard, onAddHomework, onReviewHomework, onDeleteHomework, onAddChapter, onCycleChapter, onDeleteChapter, onAddExpense, onDeleteExpense, onExportFeesCsv, onExportBackup, onOpenBroadcast, onOpenAttRegister, onSubmitHomework, setFeatured, setInboxFilter, setInboxQuery, onChatInput, useQuickReply, scrollMsgsBottom, openChatPhoto, copyChatMsg, scrollToMsg, pickNbType, setNbFeePreset, setFeeLedgerTab, setFeeLedgerBatch, setFeeLedgerQ, copyDueSummary, setSchedFilter, setBatchQ, switchToNamedMode, floatThisChat, onToggleBiometric, openBatchSchedule, pickRoutinePreset, renderNbDayTimes });
 
 sb.auth.onAuthStateChange((ev, s) => {
   if (ev === 'SIGNED_IN' || ev === 'TOKEN_REFRESHED' || ev === 'SIGNED_OUT') syncNativeAuth(ev === 'SIGNED_OUT' ? null : s);

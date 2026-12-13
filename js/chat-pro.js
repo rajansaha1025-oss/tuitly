@@ -57,7 +57,7 @@ export function openImageLightbox(url, caption = 'Photo') {
     <div class="clb-top">
       <span class="clb-cap">${esc(caption)}</span>
       <div style="display:flex;gap:8px;align-items:center">
-        <a class="btn sm ghost" style="color:#fff;border-color:rgba(255,255,255,.35)" href="${esc(url)}" target="_blank" rel="noopener noreferrer" download>⬇ Save</a>
+        <button type="button" class="btn sm ghost" style="color:#fff;border-color:rgba(255,255,255,.35)" onclick="window.downloadDirectUrl && window.downloadDirectUrl('${esc(url).replace(/'/g, "\'")}','${esc(caption).replace(/'/g, "\'")}')">⬇ Save</button>
         <button type="button" class="btn sm danger" data-clb-close>✕ Close</button>
       </div>
     </div>
