@@ -111,8 +111,10 @@ export function renderFeeLedgerList({ fs, prof, tab = 'open', batchId = 'all', q
       </div>
       <div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap">
         ${!isPaid ? `<button class="btn sm" onclick="receive('${f.id}',${r})">💳 Record Payment</button>` : ''}
+        ${!isPaid && f.batch_members?.student_id ? `<button class="btn sm ghost" onclick="sendFeeReminder('${f.id}')">🔔 Remind</button>` : ''}
         ${!isPaid && link ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(link)}">💬 WhatsApp</a>` : ''}
         ${receiptEnabled && (+f.amount_paid > 0) ? `<button class="btn sm ghost" onclick="onOpenReceipt('${f.id}')">🧾 Receipt</button>` : ''}
+        <button class="btn sm ghost" onclick="manageFeeModal('${f.id}')">✏️ Edit / Payments</button>
       </div>
     </div>`;
   }).join('')}</div>`;

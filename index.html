@@ -481,6 +481,58 @@ input,select,textarea{border-radius:12px;min-height:42px}input[type=checkbox],in
 [data-theme="dark"] .info-item{background:var(--card)!important;border-color:var(--line)!important;color:var(--ink)}[data-theme="dark"] .info-item b,[data-theme="dark"] main p{color:var(--ink)!important}
 .tabs{overflow-x:auto;max-width:100%;scrollbar-width:none}
 main,main>*{min-width:0}
+
+/* === PRO FEE & CLASS SUMMARY UI (V29.22) === */
+.pro-hero{background:linear-gradient(135deg,#1B4332 0%,#245943 55%,#2D6A4F 100%);color:#fff;border-radius:18px;padding:16px 18px;margin-bottom:14px;box-shadow:0 8px 24px rgba(27,67,50,.18);position:relative;overflow:hidden}
+[data-theme="dark"] .pro-hero{background:linear-gradient(135deg,#0D281E 0%,#14382B 55%,#1B4A38 100%);border:1px solid rgba(52,211,153,.22);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.pro-hero.sched-hero{background:linear-gradient(135deg,#132A2E 0%,#1B4332 100%)}
+[data-theme="dark"] .pro-hero.sched-hero{background:linear-gradient(135deg,#0D1B22 0%,#123127 100%)}
+.pro-hero-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.month-pill{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:3px 6px;backdrop-filter:blur(6px)}
+.month-pill button{background:transparent;border:0;color:#fff;font-weight:700;padding:4px 8px;border-radius:999px;cursor:pointer;font-size:12.5px}
+.month-pill button:hover{background:rgba(255,255,255,.18)}
+.month-pill b{font-size:13.5px;min-width:86px;text-align:center;letter-spacing:.2px}
+.hero-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(255,255,255,.16);color:#ECFDF5}
+.pro-hero-main{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap}
+.pro-hero-amt{font-size:30px;font-weight:800;letter-spacing:-.5px;line-height:1.1;margin-top:3px}
+.pro-hero-sub{font-size:12px;opacity:.85;margin-top:4px}
+.pro-ring{position:relative;width:72px;height:72px;flex:0 0 72px;display:grid;place-items:center}
+.pro-ring svg{transform:rotate(-90deg);width:72px;height:72px}
+.pro-ring-txt{position:absolute;text-align:center;line-height:1.05}
+.pro-ring-txt b{display:block;font-size:15px;font-weight:800;color:#fff}
+.pro-ring-txt span{font-size:9.5px;opacity:.85;text-transform:uppercase;letter-spacing:.4px}
+.pro-hero-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+@media(max-width:520px){.pro-hero-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pro-kpi{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:9px 11px;cursor:pointer;transition:background .15s}
+.pro-kpi:hover{background:rgba(255,255,255,.18)}
+.pro-kpi-lbl{font-size:11px;opacity:.85;font-weight:600}
+.pro-kpi-val{font-size:17px;font-weight:800;margin-top:2px;letter-spacing:-.2px}
+.pro-kpi-sub{font-size:10.5px;opacity:.8;margin-top:1px}
+.pro-toolbar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.sum-card{padding:12px 13px;border:1px solid var(--line);border-left:4px solid var(--g);border-radius:13px;background:var(--card);box-shadow:var(--shadow);transition:transform .12s,box-shadow .12s}
+.sum-card:hover{box-shadow:0 4px 12px rgba(15,23,42,.08)}
+.sum-card.is-paid{border-left-color:var(--ok)}
+.sum-card.is-partial{border-left-color:var(--gold)}
+.sum-card.is-due{border-left-color:var(--bad)}
+.sum-card.is-unbilled{border-left-color:var(--mut)}
+.stat-pills{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+.stat-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--bg);border:1px solid var(--line);color:var(--ink)}
+.stat-pill.ok{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+.stat-pill.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
+.stat-pill.warn{background:var(--gold-soft);border-color:transparent;color:#B45309}
+[data-theme="dark"] .stat-pill.warn{color:var(--gold)}
+.stat-pill.info{background:var(--info-soft);border-color:transparent;color:var(--info)}
+.prog-track{height:6px;border-radius:999px;background:var(--line);overflow:hidden;display:flex;margin-top:8px}
+.prog-seg{height:100%;transition:width .25s ease}
+.prog-seg.ok{background:var(--ok)}
+.prog-seg.bad{background:var(--bad)}
+.prog-seg.warn{background:var(--gold)}
+.prog-seg.info{background:var(--info)}
+.sum-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);font-size:12px;flex-wrap:wrap}
+.pill-tabs{display:inline-flex;gap:4px;background:var(--bg);padding:3px;border-radius:999px;border:1px solid var(--line)}
+.pill-tabs button{border:0;background:transparent;color:var(--mut);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;cursor:pointer}
+.pill-tabs button.on{background:var(--g);color:#fff}
+
 </style>
 </head>
 <body>
